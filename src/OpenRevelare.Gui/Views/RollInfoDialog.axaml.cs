@@ -13,6 +13,7 @@ using OpenRevelare.Core;
 using OpenRevelare.Gui.Controls;
 using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
+using Calendar = Avalonia.Controls.Calendar;
 
 namespace OpenRevelare.Gui.Views;
 
@@ -34,7 +35,6 @@ public sealed class RollInfoDialog : Window
     private readonly RollNotes _initial;
     private readonly string _rollTitle;
     private readonly int _count;
-    private readonly TextBox _date = Field();
     private readonly TextBox _note = Field();
     private readonly TextBlock _filmTypeLabel = Label("", 13, FontWeight.Medium);
     private readonly RollCanisterPreview _preview = new() { Width = 138, Height = 256 };
@@ -45,7 +45,7 @@ public sealed class RollInfoDialog : Window
     private readonly Button _place = Action("未设置"), _filmType = Action("未设置"), _pickImage = Action("选择图片…");
     private readonly Button _stockPicker = Action("未设置"), _cameraPicker = Action("未设置");
     private readonly Button[] _gauge, _appearance;
-    private string _format, _location, _cameraName, _filmName;
+    private string _format, _location, _cameraName, _filmName, _date;
     private Project.RollCanister _canister;
     private Bitmap? _artwork, _libraryArtwork;
     private CanisterCatalog.Stock? _stock;
@@ -77,19 +77,16 @@ public sealed class RollInfoDialog : Window
         Background = Brushes.Transparent;
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
         _filmName = CanisterCatalog.BrandedName(initial.FilmStock, _canister);
-        _date.Text = initial.DevDate;
+        _date = string.IsNullOrWhiteSpace(initial.DevDate) ? DateText(DateTime.Today) : initial.DevDate;
         _note.Text = initial.RollNote;
         _note.Watermark = Loc.T("添加备注（可选）");
         _note.AcceptsReturn = true;
-        _note.Classes.Add("multiline");
         _note.TextWrapping = TextWrapping.Wrap;
         _note.TextAlignment = TextAlignment.Right;
         _note.VerticalContentAlignment = VerticalAlignment.Center;
         _note.Background = Brushes.Transparent;
         _note.BorderThickness = new Thickness(1);
         _note.MinHeight = 34;
-        _date.Watermark = "YYYY/MM/DD";
-        _date.TextChanged += (_, _) => RefreshPreview();
         _stockPicker.Click += async (_, _) => await ChooseStockAsync();
         _cameraPicker.Click += async (_, _) => await ChooseCameraAsync(cameras ?? []);
         _place.Click += async (_, _) => await ChooseLocationAsync(locations ?? []);
@@ -164,7 +161,7 @@ public sealed class RollInfoDialog : Window
         Grid.SetColumn(scroll, 1);
         body.Children.Add(scroll);
 
-        var header = new Border { Padding = new Thickness(20, 14), Child = Label(Title, 20, FontWeight.SemiBold),
+        var header = new Border { Padding = new Thickness(16, 12), Child = Label(Title, 20, FontWeight.SemiBold),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0, 0, 0, 1) };
         header.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("BorderSoftBrush"));
         header.PointerPressed += (_, e) => { if (e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) BeginMoveDrag(e); };
@@ -179,13 +176,13 @@ public sealed class RollInfoDialog : Window
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         actions.Children.Add(cancel);
         actions.Children.Add(done);
-        var footer = new Border { Padding = new Thickness(20, 12, 20, 16), Child = actions };
+        var footer = new Border { Padding = new Thickness(16, 12), Child = actions };
+        footer.Classes.Add("dialogFooter");
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         layout.Children.Add(header);
         Grid.SetRow(body, 1); layout.Children.Add(body);
         Grid.SetRow(footer, 2); layout.Children.Add(footer);
         var shell = Group(layout, default);
-        shell.Classes.Add("dialogShell");
         shell.ClipToBounds = true;
         Content = shell;
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) Close(null); };
@@ -401,7 +398,7 @@ public sealed class RollInfoDialog : Window
         string name = string.IsNullOrWhiteSpace(_filmName) ? _rollTitle : _filmName;
         _preview.Film = name;
         _preview.Count = _count;
-        _preview.Date = ReadDate(_date.Text) is { } date ? date.ToString("yy/MM/dd", CultureInfo.InvariantCulture) : _date.Text ?? "";
+        _preview.Date = ReadDate(_date) is { } date ? date.ToString("yy/MM/dd", CultureInfo.InvariantCulture) : _date;
         _preview.Process = _initial.DevProcess;
         _preview.MediumFormat = Is120;
         _preview.Silver = _canister.Style == "silver";
@@ -454,43 +451,77 @@ public sealed class RollInfoDialog : Window
         }
     }
 
-    private Control DateField()
+    private Button DateField()
     {
-        var controls = new Grid { ColumnDefinitions = new ColumnDefinitions("*,24"), Width = 124,
-            HorizontalAlignment = HorizontalAlignment.Right };
-        _date.Padding = new Thickness(5, 2, 25, 2);
-        Grid.SetColumnSpan(_date, 2);
-        controls.Children.Add(_date);
-        var arrows = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        foreach (int step in new[] { 1, -1 })
+        var button = Action("");
+        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 230,
+            TextTrimming = TextTrimming.CharacterEllipsis };
+        button.Content = new StackPanel
         {
-            var arrow = Action("");
-            arrow.Content = new Viewbox { Width = 12, Height = 12, Child = Chevron(pointUp: step > 0) };
-            arrow.Padding = new Thickness(0);
-            arrow.MinHeight = 0;
-            arrow.Width = 24;
-            arrow.Height = 12;
-            arrow.Background = Brushes.Transparent;
-            arrow.BorderThickness = default;
-            AutomationProperties.SetName(arrow, Loc.T(step > 0 ? "后一天" : "前一天"));
-            arrow.Click += (_, _) =>
+            Orientation = Orientation.Horizontal, Spacing = 7,
+            Children = { label, new Icon { Data = (Avalonia.Media.Geometry)this.FindResource("IcoCalendar")!,
+                VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false } },
+        };
+        UpdateLabel();
+
+        var calendar = new Calendar { SelectionMode = CalendarSelectionMode.SingleDate };
+        calendar.Classes.Add("rollDateCalendar");
+        AutomationProperties.SetName(calendar, Loc.T("日期"));
+        var flyout = new Flyout { Content = calendar, Placement = PlacementMode.BottomEdgeAlignedRight };
+        flyout.FlyoutPresenterClasses.Add("rollDateFlyout");
+        flyout.Opening += (_, _) =>
+        {
+            DateTime? selected = ReadDate(_date)?.Date;
+            calendar.DisplayMode = CalendarMode.Month;
+            calendar.DisplayDate = selected ?? DateTime.Today;
+            calendar.SelectedDate = selected;
+        };
+        flyout.Opened += (_, _) => calendar.Focus();
+        calendar.AddHandler(Button.ClickEvent, (_, e) =>
+        {
+            if (e.Source is CalendarDayButton { DataContext: DateTime date }) ChooseDate(date);
+        });
+        calendar.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
             {
-                var date = ReadDate(_date.Text) ?? DateTime.Today;
-                if ((step > 0 && date.Date == DateTime.MaxValue.Date) || (step < 0 && date.Date == DateTime.MinValue.Date)) return;
-                _date.Text = date.AddDays(step).ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
-            };
-            arrows.Children.Add(arrow);
+                e.Handled = true;
+                flyout.Hide();
+                button.Focus();
+            }
+            else if (e.Key is Key.Enter or Key.Space && calendar.DisplayMode == CalendarMode.Month &&
+                     calendar.SelectedDate is { } selected)
+            {
+                e.Handled = true;
+                ChooseDate(selected);
+            }
+        };
+        button.Flyout = flyout;
+        return button;
+
+        void ChooseDate(DateTime date)
+        {
+            _date = DateText(date);
+            UpdateLabel();
+            RefreshPreview();
+            flyout.Hide();
+            button.Focus();
         }
-        Grid.SetColumn(arrows, 1);
-        controls.Children.Add(arrows);
-        return controls;
+
+        void UpdateLabel()
+        {
+            label.Text = _date;
+            AutomationProperties.SetName(button, $"{Loc.T("日期")}, {_date}");
+            ToolTip.SetTip(button, _date);
+        }
     }
 
-    private static Icon Chevron(bool pointUp = false) => new()
+    private static Icon Chevron() => new()
     {
         Data = ChevronDown, VerticalAlignment = VerticalAlignment.Center,
-        RenderTransform = pointUp ? new RotateTransform(180) : null,
     };
+
+    private static string DateText(DateTime date) => date.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
 
     private static DateTime? ReadDate(string? value) => DateTime.TryParse(value, CultureInfo.InvariantCulture,
         DateTimeStyles.AllowWhiteSpaces, out var date) ? date : null;
@@ -616,7 +647,6 @@ public sealed class RollInfoDialog : Window
     {
         var button = new Button { Content = Loc.T(label), MinHeight = 28, Padding = new Thickness(11, 3) };
         button.Classes.Add(primary ? "primary" : "outline");
-        if (primary) button.MinHeight = 36;
         return button;
     }
 
@@ -627,7 +657,7 @@ public sealed class RollInfoDialog : Window
         var result = MergeVisibleFields(_initial, new()
         {
             CameraBody = _cameraName, FilmStock = _filmName,
-            DevDate = _date.Text ?? "", Location = _location, RollNote = _note.Text ?? "", Format = _format, Canister = _canister,
+            DevDate = _date, Location = _location, RollNote = _note.Text ?? "", Format = _format, Canister = _canister,
         });
         result.FilmIso = _filmIso;
         return result;

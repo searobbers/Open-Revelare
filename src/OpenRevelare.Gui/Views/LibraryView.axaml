@@ -52,7 +52,7 @@
             </Border>
 
             <Border Name="FilterBackdrop" Grid.Row="1" Grid.ColumnSpan="2" ZIndex="1" IsVisible="False"
-                    Background="#99000000" PointerPressed="OnFilterBackdropPressed" />
+                    Background="#66000000" PointerPressed="OnFilterBackdropPressed" />
             <Border Name="FiltersPane" Grid.Row="1" Width="228" Margin="12,12,8,12" Classes="surface" ZIndex="2"
                     HorizontalAlignment="Left" Padding="12">
                 <DockPanel>
@@ -145,15 +145,15 @@
         </Grid>
         <Border IsVisible="{Binding IsEmpty}" Margin="16" Classes="surface">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16" MaxWidth="460" Margin="24">
-                <Border Width="56" Height="56" CornerRadius="28" Background="{DynamicResource Panel2Brush}" HorizontalAlignment="Center">
+                <Border Width="56" Height="56" CornerRadius="18" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center">
                     <Viewbox Width="32" Height="32" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <ctl:Icon Data="{StaticResource IcoFilm}" Foreground="{DynamicResource TextDimBrush}" />
+                        <ctl:Icon Data="{StaticResource IcoFilm}" Foreground="{DynamicResource AccentBrush}" />
                     </Viewbox>
                 </Border>
                 <TextBlock Text="{i18n:T '从第一卷开始'}" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" />
                 <TextBlock Text="{i18n:T '导入负片，完成校准，再细调成片。每一卷都会自动保存在这里。'}"
                            Foreground="{DynamicResource TextDimBrush}" TextWrapping="Wrap" TextAlignment="Center" />
-                <Button Classes="primary primaryAction" Click="OnNewRollClick" HorizontalAlignment="Center" Padding="18,8">
+                <Button Classes="primary" Click="OnNewRollClick" HorizontalAlignment="Center" Padding="22,10">
                     <Grid ColumnDefinitions="Auto,*">
                         <ctl:Icon Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center" Data="{StaticResource IcoPlus}" />
                         <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{i18n:T '导入第一卷'}" />

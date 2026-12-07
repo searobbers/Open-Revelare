@@ -77,7 +77,6 @@ public partial class MainWindow
         Grid.SetColumn(InspectorWorkspace, 4);
         Grid.SetRowSpan(FilmRail, 1);
         Grid.SetRowSpan(FilmRailSplitter, 1);
-        InspectorWorkspace.Margin = new Thickness(8, 0, 0, 0);
         InspectorWorkspace.Height = double.NaN;
         PreviewWorkspace.Height = double.NaN;
         FilmRail.Height = double.NaN;

@@ -26,9 +26,6 @@
             <CornerRadius x:Key="RadiusSm">4</CornerRadius>
             <CornerRadius x:Key="RadiusMd">8</CornerRadius>
             <CornerRadius x:Key="RadiusLg">12</CornerRadius>
-            <CornerRadius x:Key="CardRadius">16</CornerRadius>
-            <CornerRadius x:Key="DialogRadius">24</CornerRadius>
-            <CornerRadius x:Key="PillRadius">24</CornerRadius>
 
             <x:Double x:Key="Space1">4</x:Double>
             <x:Double x:Key="Space2">6</x:Double>
@@ -50,7 +47,7 @@
                     <SolidColorBrush x:Key="PrimaryBrush">#F1F1F1</SolidColorBrush>
                     <SolidColorBrush x:Key="PrimaryHoverBrush">#DADADA</SolidColorBrush>
                     <SolidColorBrush x:Key="PrimaryTextBrush">#171717</SolidColorBrush>
-                    <SolidColorBrush x:Key="InputBrush">#242424</SolidColorBrush>
+                    <SolidColorBrush x:Key="InputBrush">#212121</SolidColorBrush>
                     <SolidColorBrush x:Key="SelectedSurfaceBrush">#444444</SolidColorBrush>
                     <SolidColorBrush x:Key="CanisterSelectedBrush">#FFC267</SolidColorBrush>
                     <SolidColorBrush x:Key="CanisterSelectedTextBrush">#221607</SolidColorBrush>
@@ -140,7 +137,7 @@
                     <SolidColorBrush x:Key="PrimaryBrush">#202020</SolidColorBrush>
                     <SolidColorBrush x:Key="PrimaryHoverBrush">#404040</SolidColorBrush>
                     <SolidColorBrush x:Key="PrimaryTextBrush">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="InputBrush">#F7F7F7</SolidColorBrush>
+                    <SolidColorBrush x:Key="InputBrush">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="SelectedSurfaceBrush">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="CanisterSelectedBrush">#F5BD69</SolidColorBrush>
                     <SolidColorBrush x:Key="CanisterSelectedTextBrush">#221607</SolidColorBrush>
@@ -459,7 +456,7 @@
         <!-- ── Global tone ──────────────────────────────────────────────────── -->
         <Style Selector="Window">
             <Setter Property="Background" Value="{DynamicResource BgBrush}" />
-            <Setter Property="FontFamily" Value="avares://OpenRevelare/Assets/fonts/Figtree#Figtree, PingFang SC, Microsoft YaHei, Segoe UI, sans-serif" />
+            <Setter Property="FontFamily" Value="Inter, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" />
             <Setter Property="FontSize" Value="{DynamicResource FontMd}" />
             <!-- Title-bar / taskbar icon for *every* window, main and modal alike — set here
                  rather than per-Window so a new dialog can never ship icon-less. -->
@@ -536,8 +533,8 @@
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="{DynamicResource PillRadius}" />
-            <Setter Property="Padding" Value="12,4" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+            <Setter Property="Padding" Value="10,4" />
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
             <Setter Property="MinHeight" Value="28" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -628,7 +625,7 @@
             <Setter Property="Width" Value="30" />
             <Setter Property="Height" Value="30" />
             <Setter Property="MinHeight" Value="30" />
-            <Setter Property="CornerRadius" Value="{DynamicResource PillRadius}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
@@ -658,8 +655,8 @@
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="{DynamicResource PillRadius}" />
-            <Setter Property="Padding" Value="12,4" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+            <Setter Property="Padding" Value="10,4" />
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
             <Setter Property="MinHeight" Value="28" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -766,7 +763,7 @@
             <Setter Property="Background" Value="{DynamicResource InputBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
-            <Setter Property="CornerRadius" Value="{DynamicResource PillRadius}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="MinHeight" Value="28" />
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
         </Style>
@@ -774,7 +771,7 @@
             <Setter Property="Background" Value="{DynamicResource InputBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
-            <Setter Property="CornerRadius" Value="{DynamicResource PillRadius}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
             <Setter Property="MinHeight" Value="28" />
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
         </Style>
@@ -797,10 +794,13 @@
              rather than a touch target.
              ════════════════════════════════════════════════════════════════════ -->
 
+        <!-- Check box: 15 px and nearly square, against Fluent's 20 px rounded tile.
+             The filter sidebar stacks a dozen of these, where the Fluent size sets the
+             row height and the whole column reads as a settings page. -->
         <Style Selector="CheckBox /template/ Border#NormalRectangle">
-            <Setter Property="Width" Value="16" />
-            <Setter Property="Height" Value="16" />
-            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Width" Value="15" />
+            <Setter Property="Height" Value="15" />
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusSm}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
             <Setter Property="Transitions">

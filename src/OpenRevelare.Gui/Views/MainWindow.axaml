@@ -267,7 +267,7 @@
                             AutomationProperties.Name="{i18n:T '打开工程…'}">
                         <ctl:Icon Data="{StaticResource IcoFolder}" />
                     </Button>
-                    <Button Classes="primary primaryAction" Click="OnOpenClick">
+                    <Button Classes="primary" Click="OnOpenClick">
                         <Grid ColumnDefinitions="Auto,*">
                             <ctl:Icon Grid.Column="0" Margin="0,0,7,0" VerticalAlignment="Center" Data="{StaticResource IcoPlus}" />
                             <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{i18n:T '新建卷…'}" VerticalAlignment="Center" />
@@ -369,19 +369,20 @@
 
         <!-- ── 3-pane split: film strip | preview | tabs ───────────────── -->
         <ScrollViewer Name="WorkspaceScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled"
+                      Background="{DynamicResource PanelBrush}"
                       IsVisible="{Binding !IsLibraryMode}">
         <Grid Name="WorkspaceGrid" ColumnDefinitions="140,Auto,*,Auto,410" RowDefinitions="*,Auto" Margin="12,4,12,12">
 
             <!-- Col 0 — film strip. Add / virtual copy / remove used to be a row of three
                  buttons stealing the top of the strip; they are right-click items now
                  (same as the Python build), so the strip is all thumbnails. -->
-            <Border Name="FilmRail" Grid.Column="0" Classes="surface" Margin="0,0,8,0" IsVisible="False">
+            <Border Name="FilmRail" Grid.Column="0" IsVisible="False">
               <DockPanel>
                 <Border DockPanel.Dock="Top" Padding="12,14,12,8">
                     <StackPanel Spacing="4">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0" FontWeight="SemiBold" Text="{i18n:T '当前卷'}" />
-                            <TextBlock Grid.Column="1" Classes="readout" Text="{Binding FrameSelectionSummary}" />
+                            <TextBlock Grid.Column="1" Classes="readout" Margin="4,0,0,0" Text="{Binding FrameSelectionSummary}" />
                         </Grid>
                         <Button Classes="quiet" Click="OnAddImagesClick" HorizontalAlignment="Stretch" Padding="6,5">
                             <Grid ColumnDefinitions="Auto,*">
@@ -591,13 +592,13 @@
               </Panel>
               </DockPanel>
             </Border>
-            <GridSplitter Name="FilmRailSplitter" Grid.Column="1" Width="1" Background="{DynamicResource BorderSoftBrush}" />
+            <GridSplitter Name="FilmRailSplitter" Grid.Column="1" Width="6" Background="Transparent" />
 
             <!-- Col 2 — preview (top bar / viewer / bottom bar) -->
-            <Grid Name="PreviewWorkspace" Grid.Column="2" RowDefinitions="Auto,Auto,*,Auto" Margin="8,0">
+            <Grid Name="PreviewWorkspace" Grid.Column="2" RowDefinitions="Auto,Auto,*,Auto">
                 <!-- View states and frequent orientation edits stay next to the image.
                      Tools wrap on narrow viewports; zoom keeps its own stable group. -->
-                <Border Name="PreviewToolbar" Grid.Row="0" Padding="8,4" Background="{DynamicResource ChromeBrush}"
+                <Border Name="PreviewToolbar" Grid.Row="0" Padding="8,4"
                         BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1">
                     <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto">
                         <StackPanel Grid.Row="2" Grid.ColumnSpan="2" IsVisible="{Binding HasProjectDependencyWarning}" Margin="0,6,0,0">
@@ -1149,7 +1150,7 @@
                 <!-- Render settings describe the roll; export is the terminal action. Keeping them
                      visually separate prevents a persistent colour decision reading as a one-off
                      file option. -->
-                <Border Grid.Row="3" Padding="8,5" Background="{DynamicResource ChromeBrush}">
+                <Border Grid.Row="3" Padding="8,5">
                     <Grid Name="OutputToolbar" ColumnDefinitions="*,8,Auto,Auto">
                         <TextBlock Name="DustReviewStatus" Grid.Column="0" IsVisible="False"
                                    VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextDimBrush}"
@@ -1204,7 +1205,7 @@
                             </Button.Flyout>
                         </Button>
                         <Button Grid.Column="2" Name="ExportButton" Classes="primary" Click="OnExportClick"
-                                IsEnabled="{Binding HasImage}" CornerRadius="18,0,0,18" Padding="12,4"
+                                IsEnabled="{Binding HasImage}" CornerRadius="6,0,0,6" Padding="12,4"
                                 ToolTip.Tip="{i18n:T '导出当前帧（Ctrl+E）'}">
                             <Grid ColumnDefinitions="Auto,*">
                                 <ctl:Icon Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center" Data="{StaticResource IcoExport}" />
@@ -1212,7 +1213,7 @@
                             </Grid>
                         </Button>
                         <Button Grid.Column="3" Name="ExportMoreButton" Classes="primary" IsEnabled="{Binding HasImage}"
-                                CornerRadius="0,18,18,0" Padding="8,4" Margin="1,0,0,0"
+                                CornerRadius="0,6,6,0" Padding="6,4" Margin="1,0,0,0"
                                 ToolTip.Tip="{i18n:T '整卷导出 / 印样'}">
                             <ctl:Icon Data="{StaticResource IcoChevron}" Width="16" Height="16"
                                       RenderTransform="rotate(-90deg)" />
@@ -1233,7 +1234,7 @@
                     </Grid>
                 </Border>
             </Grid>
-            <GridSplitter Name="InspectorSplitter" Grid.Column="3" Width="1" Background="{DynamicResource BorderSoftBrush}" />
+            <GridSplitter Name="InspectorSplitter" Grid.Column="3" Width="6" Background="Transparent" />
 
             <!-- Col 4 — histogram + FilmBase/SceneBase/备注 tabs -->
             <!-- The histogram stays pinned; everything below it is ONE scroll column.
@@ -1245,7 +1246,7 @@
                  long. They are still "通用" in the sense that mattered — present whichever
                  tab is open — and the panel now has ONE scrollbar where it used to nest
                  two, which is the other half of the problem this fixes. -->
-            <Grid Name="InspectorWorkspace" Grid.Column="4" RowDefinitions="Auto,Auto,*,Auto" Background="{DynamicResource PanelBrush}" Margin="8,0,0,0">
+            <Grid Name="InspectorWorkspace" Grid.Column="4" RowDefinitions="Auto,Auto,*,Auto">
                 <Border Grid.Row="0" Classes="surface" Margin="10,8,10,0" Padding="9,8">
                     <StackPanel Spacing="5">
                         <Grid ColumnDefinitions="*,Auto" Margin="4,0">
@@ -1341,7 +1342,7 @@
                         <TabStripItem><TextBlock Text="{i18n:T '校正与构图'}" TextWrapping="Wrap" TextAlignment="Center" /></TabStripItem>
                     </TabStrip>
                 </Border>
-                <Border Name="InspectorSyncFooter" Grid.Row="3" Padding="12,10" Background="{DynamicResource ChromeBrush}"
+                <Border Name="InspectorSyncFooter" Grid.Row="3" Padding="12,10"
                         BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0">
                     <StackPanel Spacing="6">
                         <Grid ColumnDefinitions="*,Auto">

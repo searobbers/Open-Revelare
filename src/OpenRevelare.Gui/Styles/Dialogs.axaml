@@ -6,11 +6,12 @@
     </Style>
     <Style Selector="Window.dialog Button, Window.dialog ToggleButton">
         <Setter Property="MinHeight" Value="32" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="Padding" Value="12,5" />
     </Style>
     <Style Selector="Window.dialog TextBox, Window.dialog ComboBox, Window.dialog AutoCompleteBox">
         <Setter Property="MinHeight" Value="32" />
-        <Setter Property="CornerRadius" Value="{DynamicResource PillRadius}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="Background" Value="{DynamicResource InputBrush}" />
         <Setter Property="FontSize" Value="13" />
     </Style>
@@ -44,7 +45,7 @@
         <Setter Property="MinHeight" Value="40" />
         <Setter Property="Padding" Value="12,9" />
         <Setter Property="Margin" Value="0,0,0,4" />
-        <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
+        <Setter Property="CornerRadius" Value="6" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
     <Style Selector="Window.dialog ListBox.preferencesNav ListBoxItem:selected">
@@ -56,7 +57,7 @@
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource CardRadius}" />
+        <Setter Property="CornerRadius" Value="8" />
         <Setter Property="Padding" Value="14" />
         <Setter Property="Margin" Value="0,4,0,0" />
     </Style>
@@ -69,8 +70,54 @@
         <Setter Property="BorderBrush" Value="{DynamicResource DestructiveBrush}" />
         <Setter Property="Background" Value="{DynamicResource DestructiveSoftBrush}" />
     </Style>
-    <Style Selector="Border.surface.dialogShell">
-        <Setter Property="CornerRadius" Value="{DynamicResource DialogRadius}" />
+    <Style Selector="Border.dialogFooter">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <Style Selector="FlyoutPresenter.rollDateFlyout">
+        <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
+        <Setter Property="Padding" Value="8" />
+    </Style>
+    <Style Selector="Calendar.rollDateCalendar">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+    </Style>
+    <Style Selector="Calendar.rollDateCalendar CalendarDayButton">
+        <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="ContentTemplate">
+            <DataTemplate x:CompileBindings="False">
+                <TextBlock Text="{Binding}" Foreground="{Binding $parent[CalendarDayButton].Foreground}" />
+            </DataTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Calendar.rollDateCalendar CalendarDayButton /template/ Border#Root,
+                     Calendar.rollDateCalendar CalendarDayButton /template/ Border#Border">
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+    </Style>
+    <Style Selector="Calendar.rollDateCalendar CalendarDayButton:today /template/ Border#Root">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+    </Style>
+    <Style Selector="Calendar.rollDateCalendar CalendarDayButton:inactive /template/ Border#Root">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Calendar.rollDateCalendar CalendarDayButton:inactive">
+        <Setter Property="Foreground" Value="{DynamicResource TextMuteBrush}" />
+    </Style>
+    <Style Selector="Calendar.rollDateCalendar CalendarDayButton:selected /template/ Border#Root">
+        <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
+    </Style>
+    <Style Selector="Calendar.rollDateCalendar CalendarDayButton:selected /template/ Border#Border">
+        <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+    </Style>
+    <Style Selector="Calendar.rollDateCalendar CalendarDayButton:selected">
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
     </Style>
     <Style Selector="ListBox.pickerResults">
         <Setter Property="Background" Value="Transparent" />
@@ -79,9 +126,9 @@
     <Style Selector="ListBox.pickerResults ListBoxItem">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="MinHeight" Value="36" />
-        <Setter Property="Padding" Value="12,8" />
+        <Setter Property="Padding" Value="9,6" />
         <Setter Property="Margin" Value="0,1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource CardRadius}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
     </Style>
     <Style Selector="ListBox.pickerResults ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource HoverSoftBrush}" />
@@ -98,7 +145,7 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
-        <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
+        <Setter Property="CornerRadius" Value="6" />
     </Style>
     <Style Selector="Button.canisterSegment.selected">
         <Setter Property="Background" Value="{DynamicResource CanisterSelectedBrush}" />
@@ -111,11 +158,11 @@
         <Setter Property="Foreground" Value="{DynamicResource CanisterSelectedTextBrush}" />
     </Style>
     <Style Selector="CheckBox:checked /template/ Border#NormalRectangle">
-        <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     </Style>
     <Style Selector="CheckBox:checked /template/ Path#CheckGlyph">
-        <Setter Property="Fill" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="Fill" Value="{DynamicResource AccentFgBrush}" />
     </Style>
     <Style Selector="RadioButton:checked /template/ Ellipse#CheckOuterEllipse">
         <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
