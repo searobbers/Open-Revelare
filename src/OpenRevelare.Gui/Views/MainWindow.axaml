@@ -11,7 +11,7 @@
         x:DataType="vm:MainViewModel"
         Width="1106" Height="776" MinWidth="800" MinHeight="520"
         Background="{DynamicResource BgBrush}"
-        Title="OpenRevelare">
+        Classes="mainShell" Title="OpenRevelare">
 
     <Design.DataContext>
         <vm:MainViewModel />
@@ -24,8 +24,7 @@
              you actually hit mid-edit: 撤销 / 重做 / 重置.
              ═══════════════════════════════════════════════════════════════════ -->
         <Border Name="NavigationToolbar" DockPanel.Dock="Top" Padding="8,6" Background="{DynamicResource ChromeBrush}"
-                PointerPressed="OnNavigationToolbarPointerPressed"
-                BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1">
+                PointerPressed="OnNavigationToolbarPointerPressed">
             <Grid Name="NavigationBar" ColumnDefinitions="*,Auto,*">
                 <Menu Name="WindowMenu" Grid.Column="0" VerticalAlignment="Center">
                     <MenuItem Header="{i18n:T '文件(_F)'}" SubmenuOpened="OnFileMenuOpened">
@@ -197,7 +196,7 @@
                     </MenuItem>
                 </Menu>
 
-                <Border Name="WorkspaceSwitcher" Grid.Column="1" Classes="segmented"
+                <ctl:SegmentedTrack Name="WorkspaceSwitcher" Grid.Column="1" Classes="segmented"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="3">
                         <Button Classes="workspaceTab" Classes.active="{Binding IsLibraryMode}" Click="OnLibraryModeClick"
@@ -215,7 +214,7 @@
                             </Grid>
                         </Button>
                     </StackPanel>
-                </Border>
+                </ctl:SegmentedTrack>
 
                 <Grid Name="NavigationActions" Grid.Column="2" ColumnDefinitions="Auto,Auto" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" Margin="8,0,6,0">
@@ -262,7 +261,6 @@
                             </Flyout>
                         </Button.Flyout>
                     </Button>
-                    <Border Width="1" Margin="2,4" Background="{DynamicResource BorderSoftBrush}" />
                     <Button Classes="quiet" Click="OnOpenProjectClick" ToolTip.Tip="{i18n:T '打开工程…'}"
                             AutomationProperties.Name="{i18n:T '打开工程…'}">
                         <ctl:Icon Data="{StaticResource IcoFolder}" />
@@ -299,8 +297,7 @@
         </Border>
 
         <!-- ── Status bar ──────────────────────────────────────────────────── -->
-        <Border DockPanel.Dock="Bottom" Padding="10,4" Background="{DynamicResource ChromeBrush}"
-                BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0">
+        <Border DockPanel.Dock="Bottom" Padding="10,4" Background="{DynamicResource ChromeBrush}">
             <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
                 <ProgressBar Grid.Column="0" IsIndeterminate="True" Width="80" Height="3" Margin="0,0,10,0"
                              IsVisible="{Binding ShowProgress}" VerticalAlignment="Center" />
@@ -509,19 +506,12 @@
                                         <!-- Pending: the frame is in the roll, its decode has not run yet.
                                              Quiet neutral panel — this is a wait state, not a warning. -->
                                         <Border IsVisible="{Binding IsPending}"
-                                                Background="{DynamicResource ChromeBrush}"
-                                                BorderBrush="{DynamicResource BorderSoftBrush}"
-                                                BorderThickness="1" CornerRadius="2">
+                                                Background="{DynamicResource ChromeBrush}" CornerRadius="2">
                                             <TextBlock Text="{i18n:T '解码中…'}" FontSize="10"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource TextMuteBrush}" />
                                         </Border>
                                         <Image Source="{Binding Thumbnail}" Stretch="Uniform" />
-                                        <!-- A hairline round the picture, so a frame whose edges are
-                                             near-white stops bleeding into the strip and every cell
-                                             is the same rectangle whatever is inside it. -->
-                                        <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1"
-                                                IsHitTestVisible="False" />
                                         <CheckBox IsChecked="{Binding IsSelected}" HorizontalAlignment="Left"
                                                   VerticalAlignment="Top" Margin="2"
                                                   ToolTip.Tip="{i18n:T '批量操作目标；Ctrl 点选，Shift 连选'}" />
@@ -598,8 +588,7 @@
             <Grid Name="PreviewWorkspace" Grid.Column="2" RowDefinitions="Auto,Auto,*,Auto">
                 <!-- View states and frequent orientation edits stay next to the image.
                      Tools wrap on narrow viewports; zoom keeps its own stable group. -->
-                <Border Name="PreviewToolbar" Grid.Row="0" Padding="8,4"
-                        BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1">
+                <Border Name="PreviewToolbar" Grid.Row="0" Padding="8,4">
                     <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto">
                         <StackPanel Grid.Row="2" Grid.ColumnSpan="2" IsVisible="{Binding HasProjectDependencyWarning}" Margin="0,6,0,0">
                             <TextBlock Text="{Binding ProjectDependencyWarning}" TextWrapping="Wrap" />
@@ -920,8 +909,7 @@
                     </Border.ContextMenu>
                     <Grid ColumnDefinitions="Auto,*">
                         <Border Name="DustToolRail" IsVisible="False" Width="48" Margin="-10,-10,8,-10"
-                            Padding="4,8" Background="{DynamicResource ChromeBrush}"
-                            BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,1,0">
+                            Padding="4,8" Background="{DynamicResource ChromeBrush}">
                             <DockPanel LastChildFill="False">
                                 <Button Name="DustOptionsBtn" Classes="dustRail" DockPanel.Dock="Bottom"
                                     ToolTip.Tip="{i18n:T '除尘设置'}" AutomationProperties.Name="{i18n:T '除尘设置'}">
@@ -1014,7 +1002,6 @@
                                             </Flyout>
                                         </Button.Flyout>
                                     </Button>
-                                    <Border Height="1" Margin="5,6" Background="{DynamicResource BorderSoftBrush}" />
                                     <Button Name="DustUndoBtn" Classes="dustRail" Click="OnUndoClick"
                                         ToolTip.Tip="{i18n:T '撤销'}" AutomationProperties.Name="{i18n:T '撤销'}">
                                         <ctl:Icon Data="{StaticResource IcoUndo}" />
@@ -1247,7 +1234,7 @@
                  tab is open — and the panel now has ONE scrollbar where it used to nest
                  two, which is the other half of the problem this fixes. -->
             <Grid Name="InspectorWorkspace" Grid.Column="4" RowDefinitions="Auto,Auto,*,Auto">
-                <Border Grid.Row="0" Classes="surface" Margin="10,8,10,0" Padding="9,8">
+                <Border Grid.Row="0" Margin="10,8,10,0" Padding="10,9">
                     <StackPanel Spacing="5">
                         <Grid ColumnDefinitions="*,Auto" Margin="4,0">
                             <TextBlock Text="{Binding CurrentFrameIdentity}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
@@ -1260,8 +1247,8 @@
                             <StackPanel Spacing="6">
                                 <TextBlock Text="{Binding SelectionContext}" FontSize="12" Foreground="{DynamicResource TextDimBrush}"
                                            IsVisible="{Binding SelectionContext, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                <Border Classes="segmented">
-                                    <TabStrip Classes="inspectorTabs" SelectedIndex="{Binding AnalysisPlotIndex, Mode=TwoWay}"
+                                <ctl:SegmentedTrack Classes="segmented">
+                                    <TabStrip Classes="inspectorTabs" KeyDown="OnInspectorTabKeyDown" SelectedIndex="{Binding AnalysisPlotIndex, Mode=TwoWay}"
                                               IsEnabled="{Binding HasImage}" KeyboardNavigation.TabNavigation="Once">
                                         <TabStrip.Styles>
                                             <Style Selector="TabStripItem">
@@ -1276,27 +1263,25 @@
                                         <TabStripItem Content="{i18n:T 'RGB分量图'}" />
                                         <TabStripItem Content="{i18n:T '矢量示波器'}" />
                                     </TabStrip>
-                                </Border>
+                                </ctl:SegmentedTrack>
                                 <!-- All analysis plots share one viewport so the tabs stay in place. -->
-                                <Border Classes="surface" ClipToBounds="True">
-                                    <Grid Height="188">
-                                        <ctl:HistogramView Data="{Binding Histogram}" IsVisible="{Binding ShowHistogram}"
-                                                           DisplayHeadroom="{Binding DisplayHdrHeadroom}" ToolTip.Tip="{Binding HistogramTooltip}" />
-                                        <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowWaveform}"
-                                                          ToolTip.Tip="{i18n:T '波形：横轴是画面的横向位置，纵轴是显示亮度，三通道叠加。中性是灰的，偏色会看到通道上下分开；整幅渐变（灯板不匀、翻拍架偏斜）在直方图上看不出来，在这里一眼可见。'}" />
-                                        <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowScope}" IsParade="True"
-                                                          ToolTip.Tip="{i18n:T 'RGB分量图显示正片的 R、G、B 和亮度（L）。横轴为画面位置，纵轴为信号百分比，超过参考白的信号显示在 100。'}" />
-                                        <Grid IsVisible="{Binding ShowVectorscope}">
-                                            <ctl:VectorscopeView Data="{Binding Vectorscope}" IsZoomed="{Binding VectorscopeZoomed}"
-                                                                 ToolTip.Tip="{i18n:T '方向表示色相。同心圆每圈相差 10% 色度，彩色外圈在 1× 时为 100%，在 2× 时为 50%。斜线为肤色参考。'}" />
-                                            <ToggleButton HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                          Content="2×" Padding="8,1" MinHeight="22"
-                                                          IsChecked="{Binding VectorscopeZoomed, Mode=TwoWay}" IsEnabled="{Binding HasImage}"
-                                                          AutomationProperties.Name="{i18n:T '矢量示波器 2× 放大'}"
-                                                          ToolTip.Tip="{i18n:T '以中心为基准放大色度轨迹两倍，靶标保持原位。'}" />
-                                        </Grid>
+                                <Grid Height="188" ClipToBounds="True">
+                                    <ctl:HistogramView Data="{Binding Histogram}" IsVisible="{Binding ShowHistogram}"
+                                                       DisplayHeadroom="{Binding DisplayHdrHeadroom}" ToolTip.Tip="{Binding HistogramTooltip}" />
+                                    <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowWaveform}"
+                                                      ToolTip.Tip="{i18n:T '波形：横轴是画面的横向位置，纵轴是显示亮度，三通道叠加。中性是灰的，偏色会看到通道上下分开；整幅渐变（灯板不匀、翻拍架偏斜）在直方图上看不出来，在这里一眼可见。'}" />
+                                    <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowScope}" IsParade="True"
+                                                      ToolTip.Tip="{i18n:T 'RGB分量图显示正片的 R、G、B 和亮度（L）。横轴为画面位置，纵轴为信号百分比，超过参考白的信号显示在 100。'}" />
+                                    <Grid IsVisible="{Binding ShowVectorscope}">
+                                        <ctl:VectorscopeView Data="{Binding Vectorscope}" IsZoomed="{Binding VectorscopeZoomed}"
+                                                             ToolTip.Tip="{i18n:T '方向表示色相。同心圆每圈相差 10% 色度，彩色外圈在 1× 时为 100%，在 2× 时为 50%。斜线为肤色参考。'}" />
+                                        <ToggleButton HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                      Content="2×" Padding="8,1" MinHeight="22"
+                                                      IsChecked="{Binding VectorscopeZoomed, Mode=TwoWay}" IsEnabled="{Binding HasImage}"
+                                                      AutomationProperties.Name="{i18n:T '矢量示波器 2× 放大'}"
+                                                      ToolTip.Tip="{i18n:T '以中心为基准放大色度轨迹两倍，靶标保持原位。'}" />
                                     </Grid>
-                                </Border>
+                                </Grid>
                                 <ToggleButton Name="ClippingBtn" Classes="outline" HorizontalAlignment="Left" Padding="6,2" Height="22" MinHeight="22"
                                               IsChecked="{Binding ShowClipping, Mode=TwoWay}"
                                               IsEnabled="{Binding HasImage}"
@@ -1333,7 +1318,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Grid.Row="1" Classes="segmented" Margin="10,8,10,8">
+                <ctl:SegmentedTrack Grid.Row="1" Classes="segmented" Margin="10,8,10,8">
                     <TabStrip Name="InspectorTabs" Classes="inspectorTabs" KeyDown="OnInspectorTabKeyDown"
                               KeyboardNavigation.TabNavigation="Once" SelectedIndex="{Binding #PanelTabs.SelectedIndex, Mode=TwoWay}">
                         <TabStrip.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></TabStrip.ItemsPanel>
@@ -1341,9 +1326,8 @@
                         <TabStripItem><TextBlock Text="{Binding FinishingTabTitle}" TextWrapping="Wrap" TextAlignment="Center" /></TabStripItem>
                         <TabStripItem><TextBlock Text="{i18n:T '校正与构图'}" TextWrapping="Wrap" TextAlignment="Center" /></TabStripItem>
                     </TabStrip>
-                </Border>
-                <Border Name="InspectorSyncFooter" Grid.Row="3" Padding="12,10"
-                        BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0">
+                </ctl:SegmentedTrack>
+                <Border Name="InspectorSyncFooter" Grid.Row="3" Padding="12,10">
                     <StackPanel Spacing="6">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0" Text="{Binding BroadcastSourceText}" Classes="readout" TextTrimming="CharacterEllipsis" />
@@ -1397,8 +1381,7 @@
                                      量纲，静默折算实测在薄部偏 -18%、浓部 +53%（比不折算更糟），
                                      所以如实提示重跑，而不是假装画面没变。-->
                                 <Border IsVisible="{Binding NeedsRecalibration}" Margin="0,0,0,8" Padding="8,6"
-                                        CornerRadius="4" Background="{DynamicResource Panel2Brush}"
-                                        BorderThickness="1" BorderBrush="{DynamicResource BorderSoftBrush}">
+                                        CornerRadius="4" Background="{DynamicResource Panel2Brush}">
                                     <TextBlock Classes="groupHint" TextWrapping="Wrap"
                                                Foreground="{DynamicResource WarnBrush}"
                                                Text="{Binding RecalibrationNoticeText}" />
@@ -1818,7 +1801,7 @@
                                             </StackPanel>
                                         </Expander>
 
-                                        <Border BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0" Margin="0,4,0,0">
+                                        <Border Padding="0,10,0,0" Margin="0,4,0,0">
                                             <StackPanel Spacing="6">
                                                 <Grid ColumnDefinitions="*,Auto" IsEnabled="{Binding CanEditLensCorrection}">
                                                     <TextBlock Classes="fieldLabel" Text="{i18n:T 'LCC 平场'}" VerticalAlignment="Center" />
@@ -2011,8 +1994,7 @@
             <ctl:EmbeddedOverlayHost Name="RollProgressHost" IsVisible="False" Width="420">
                 <ctl:EmbeddedOverlayHost.Content>
                     <Border Name="RollProgressCard" Width="420" Padding="16,14" CornerRadius="8"
-                            Background="{DynamicResource ElevatedBrush}"
-                            BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="1">
+                            Background="{DynamicResource ElevatedBrush}">
                         <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto,Auto">
                             <StackPanel Grid.Column="0" Spacing="6" Margin="0,0,12,0">
                                 <TextBlock Text="{Binding RollProgressTitle}" FontSize="13"

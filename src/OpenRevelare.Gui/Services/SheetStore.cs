@@ -36,8 +36,9 @@ public static class SheetStore
     }
 
     public static string PathFor(string rollId) => Path.Combine(Dir, rollId + ".jpg");
-    internal static string PreviewPathFor(string rollId) => Path.Combine(Dir, rollId + ".preview-v5.png");
-    internal static string PreviousPreviewPathFor(string rollId) => Path.Combine(Dir, rollId + ".preview-v4.png");
+    internal static string PreviewPathFor(string rollId) => Path.Combine(Dir, rollId + ".preview-v6.png");
+    internal static string PreviousPreviewPathFor(string rollId) => Path.Combine(Dir, rollId + ".preview-v5.png");
+    internal static string OlderPreviewPathFor(string rollId) => Path.Combine(Dir, rollId + ".preview-v4.png");
 
     public static bool Exists(string rollId) => File.Exists(PathFor(rollId));
 
@@ -69,6 +70,7 @@ public static class SheetStore
     private static void DeleteLegacyPreviews(string rollId)
     {
         DeleteFile(PreviousPreviewPathFor(rollId));
+        DeleteFile(OlderPreviewPathFor(rollId));
         DeleteFile(Path.Combine(Dir, rollId + ".preview-v3.png"));
         DeleteFile(Path.Combine(Dir, rollId + ".preview-v2.png"));
         DeleteFile(Path.Combine(Dir, rollId + ".preview.png"));

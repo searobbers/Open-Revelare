@@ -390,8 +390,7 @@
                 </Setter>
             </ControlTheme>
 
-            <!-- Nested detail inside a card (逐通道): a hairline caption, no second box —
-                 a card within a card would out-rank the module it belongs to. -->
+            <!-- Nested parameter sections use an indented caption. -->
             <ControlTheme x:Key="SubSectionHeader" TargetType="ToggleButton">
                 <Setter Property="HorizontalAlignment" Value="Stretch" />
                 <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -401,8 +400,7 @@
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="Template">
                     <ControlTemplate>
-                        <Border Background="Transparent" Padding="0,2,0,0"
-                                BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0">
+                        <Border Background="Transparent" Padding="0,2,0,0">
                             <Grid ColumnDefinitions="20,*" MinHeight="28">
                                 <ctl:Icon x:Name="chev" Grid.Column="0" Width="16" Height="16" Margin="-2,0,0,0"
                                           Data="{StaticResource IcoChevron}" StrokeThickness="1.6"

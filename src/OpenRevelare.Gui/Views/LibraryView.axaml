@@ -9,8 +9,7 @@
 
     <Grid Background="{DynamicResource BgBrush}">
         <Grid Name="LibraryLayout" RowDefinitions="Auto,*" ColumnDefinitions="248,*" IsVisible="{Binding !IsEmpty}">
-            <Border Grid.ColumnSpan="2" Background="{DynamicResource ChromeBrush}"
-                    BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1" Padding="16,12">
+            <Border Grid.ColumnSpan="2" Background="{DynamicResource ChromeBrush}" Padding="16,12">
                 <Grid ColumnDefinitions="Auto,*,Auto">
                     <Border Classes="countBadge" VerticalAlignment="Center">
                         <TextBlock Text="{Binding RollCountText}" Classes="count" />
@@ -54,7 +53,7 @@
             <Border Name="FilterBackdrop" Grid.Row="1" Grid.ColumnSpan="2" ZIndex="1" IsVisible="False"
                     Background="#66000000" PointerPressed="OnFilterBackdropPressed" />
             <Border Name="FiltersPane" Grid.Row="1" Width="228" Margin="12,12,8,12" Classes="surface" ZIndex="2"
-                    HorizontalAlignment="Left" Padding="12">
+                    HorizontalAlignment="Left" Padding="12" BorderThickness="0">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="{i18n:T '筛选'}" FontWeight="SemiBold" Margin="6,0,0,12" />
                     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -143,7 +142,7 @@
                 <Button Classes="outline" Content="{i18n:T '清除筛选'}" Click="OnClearFiltersClick" HorizontalAlignment="Center" />
             </StackPanel>
         </Grid>
-        <Border IsVisible="{Binding IsEmpty}" Margin="16" Classes="surface">
+        <Border IsVisible="{Binding IsEmpty}" Margin="16" Classes="surface" BorderThickness="0">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16" MaxWidth="460" Margin="24">
                 <Border Width="56" Height="56" CornerRadius="18" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center">
                     <Viewbox Width="32" Height="32" HorizontalAlignment="Center" VerticalAlignment="Center">

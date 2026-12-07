@@ -1,4 +1,5 @@
-<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ctl="using:OpenRevelare.Gui.Controls">
     <!-- Shared with the editing workbench. Native window chrome remains platform owned. -->
     <Style Selector="Window.dialog">
         <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
@@ -141,6 +142,9 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
     </Style>
+    <Style Selector="ctl|SegmentedTrack.canisterTrack">
+        <Setter Property="IndicatorBrush" Value="{DynamicResource CanisterSelectedBrush}" />
+    </Style>
     <Style Selector="Button.canisterSegment">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
@@ -148,13 +152,13 @@
         <Setter Property="CornerRadius" Value="6" />
     </Style>
     <Style Selector="Button.canisterSegment.selected">
-        <Setter Property="Background" Value="{DynamicResource CanisterSelectedBrush}" />
+        <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource CanisterSelectedTextBrush}" />
     </Style>
     <Style Selector="Button.canisterSegment.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter,
                      Button.canisterSegment.selected:pressed /template/ ContentPresenter#PART_ContentPresenter,
                      Button.canisterSegment.selected:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource CanisterSelectedBrush}" />
+        <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource CanisterSelectedTextBrush}" />
     </Style>
     <Style Selector="CheckBox:checked /template/ Border#NormalRectangle">

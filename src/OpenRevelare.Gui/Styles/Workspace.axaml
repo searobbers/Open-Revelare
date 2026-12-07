@@ -31,10 +31,11 @@
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             </Style>
             <Style Selector="^:selected, ^:selected:pointerover">
-                <Setter Property="Background" Value="{DynamicResource SelectedSurfaceBrush}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+            <Style Selector="^:selected:pointerover">
+                <Setter Property="Background" Value="Transparent" />
             </Style>
             <Style Selector="^:pressed">
                 <Setter Property="Background" Value="{DynamicResource PressSoftBrush}" />
@@ -87,14 +88,12 @@
         <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
     <Style Selector="Button.workspaceTab.active">
-        <Setter Property="Background" Value="{DynamicResource SelectedSurfaceBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Button.workspaceTab.active:pointerover /template/ ContentPresenter#PART_ContentPresenter,
                      Button.workspaceTab.active:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource SelectedSurfaceBrush}" />
+        <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="Button.quiet">
         <Setter Property="Background" Value="Transparent" />
@@ -162,7 +161,8 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
     </Style>
-    <Style Selector="Border.segmented">
+    <Style Selector="ctl|SegmentedTrack">
+        <Setter Property="IndicatorBrush" Value="{DynamicResource SelectedSurfaceBrush}" />
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="Padding" Value="3" />
@@ -188,6 +188,14 @@
     <Style Selector="TextBox.searchField:focus /template/ Border#PART_BorderElement">
         <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
         <Setter Property="Background" Value="{DynamicResource InputBrush}" />
+    </Style>
+    <Style Selector="Window.mainShell Button.outline:not(:focus-visible) /template/ ContentPresenter#PART_ContentPresenter,
+                     Window.mainShell ToggleButton.outline:not(:focus-visible):not(:checked) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Window.mainShell ComboBox:not(:focus-visible) /template/ Border#Background,
+                     Window.mainShell TextBox.searchField:not(:focus) /template/ Border#PART_BorderElement">
+        <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="ctl|Icon.searchIcon">
         <Setter Property="Foreground" Value="{DynamicResource TextMuteBrush}" />
@@ -246,8 +254,6 @@
         <Setter Property="Margin" Value="0,8,0,0" />
     </Style>
     <Style Selector="Grid#InspectorWorkspace Expander /template/ Border#SectionSurface">
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
-        <Setter Property="BorderThickness" Value="0,1,0,0" />
         <Setter Property="Padding" Value="0,8,0,2" />
     </Style>
     <Style Selector="Grid#InspectorWorkspace Grid.pairedActions > Button, Grid#InspectorWorkspace Grid.pairedActions > ToggleButton">
@@ -263,8 +269,6 @@
     </Style>
     <Style Selector="Border.selectionActions">
         <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
     </Style>
     <Style Selector="Border.selectionActions TextBlock.selectionSummary">

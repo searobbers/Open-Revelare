@@ -40,11 +40,11 @@ public sealed class RollInfoDialog : Window
     private readonly RollCanisterPreview _preview = new() { Width = 138, Height = 256 };
     private readonly TextBlock _previewTitle = Label("", 14, FontWeight.Bold), _previewFormat = Label("", 10), _previewCount = Label("", 10);
     private readonly TextBlock _capacity = Label("", 10);
-    private readonly Border _formats = new();
+    private readonly Panel _formats = new();
     private readonly Border _swatch = new() { Width = 42, Height = 18, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1) };
     private readonly Button _place = Action("未设置"), _filmType = Action("未设置"), _pickImage = Action("选择图片…");
     private readonly Button _stockPicker = Action("未设置"), _cameraPicker = Action("未设置");
-    private readonly Button[] _gauge, _appearance;
+    private readonly Button[] _gauge, _appearance, _smallFormats, _mediumFormats;
     private string _format, _location, _cameraName, _filmName, _date;
     private Project.RollCanister _canister;
     private Bitmap? _artwork, _libraryArtwork;
@@ -110,6 +110,13 @@ public sealed class RollInfoDialog : Window
             Segment("图库暗盒", () => SetAppearance(Appearance.Library), 88),
             Segment("自定义图片", () => SetAppearance(Appearance.Custom), 88)];
         _pickImage.Click += async (_, _) => await ChooseImage();
+
+        _smallFormats = SmallFormats.Select(format => Segment(format.Label, () => SetFormat(format.Key), 55)).ToArray();
+        _mediumFormats = MediumFormats.Select(format => Segment(format.Label, () => SetFormat(format.Key), 35)).ToArray();
+        var smallFormatGroup = SegmentGroup(_smallFormats);
+        var mediumFormatGroup = SegmentGroup(_mediumFormats);
+        _formats.Children.Add(smallFormatGroup);
+        _formats.Children.Add(mediumFormatGroup);
 
         var form = new StackPanel { Spacing = 18, Margin = new Thickness(16) };
         var specifications = new StackPanel { Spacing = 9 };
@@ -248,8 +255,11 @@ public sealed class RollInfoDialog : Window
         Select(_gauge[0], !Is120);
         Select(_gauge[1], Is120);
         _formatLabel.Text = Is120 ? Loc.T("120 画幅") : Loc.T("135 画幅");
-        _formats.Child = SegmentGroup((Is120 ? MediumFormats : SmallFormats)
-            .Select(format => Segment(format.Label, () => SetFormat(format.Key), Is120 ? 35 : 55, format == selected)));
+        _formats.Children[0].IsVisible = !Is120;
+        _formats.Children[1].IsVisible = Is120;
+        var definitions = Is120 ? MediumFormats : SmallFormats;
+        var buttons = Is120 ? _mediumFormats : _smallFormats;
+        for (int i = 0; i < buttons.Length; i++) Select(buttons[i], definitions[i] == selected);
         _capacity.Text = selected is null ? _format : Loc.F($"每卷最多 {selected.Capacity} 张");
     }
 
@@ -565,23 +575,22 @@ public sealed class RollInfoDialog : Window
         return menu;
     }
 
-    private static Border SegmentGroup(IEnumerable<Button> buttons)
+    private static SegmentedTrack SegmentGroup(IEnumerable<Button> buttons)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var button in buttons) panel.Children.Add(button);
-        var group = new Border { Child = panel };
-        group.Classes.Add("segmented");
+        var group = new SegmentedTrack { Child = panel };
+        group.Classes.Add("canisterTrack");
         return group;
     }
 
-    private static Button Segment(string name, Action run, double width, bool selected = false)
+    private static Button Segment(string name, Action run, double width)
     {
         var button = Action(name);
         button.Classes.Add("canisterSegment");
         button.Width = width;
         button.Padding = new Thickness(1, 0);
         button.Click += (_, _) => run();
-        Select(button, selected);
         return button;
     }
 

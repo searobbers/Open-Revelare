@@ -440,12 +440,21 @@ public sealed partial class LibraryViewModel : ObservableObject
                     int frameCount = roll.FrameCount;
                     int[] indices = FilmIndexCover.PickPreviewFrames(Enumerable.Range(0, frameCount), roll.Id);
                     var notes = await SnapshotNotesAsync(roll);
-                    var frames = await Task.Run(() => FilmIndexCover.ReadCachedFrames(sheetPath, notes.Format, frameCount, indices));
+                    ImageBuffer?[]? frames = null;
+                    try
+                    {
+                        frames = await Task.Run(() => FilmIndexCover.ReadCachedFrames(sheetPath, notes.Format, frameCount, indices));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SixLabors.ImageSharp.ImageFormatException)
+                    {
+                        // An older strip can still display when its source sheet is unavailable.
+                    }
                     if (version != card.CoverLoadVersion || !_all.Contains(card)) return;
                     if (frames is not null)
                         bmp = FilmIndexCover.ComposePreview(frames, indices, notes, roll.Id, frameCount, SheetStore.PreviewWidth);
                 }
                 bmp ??= await LoadPreviewAsync(SheetStore.PreviousPreviewPathFor(roll.Id));
+                bmp ??= await LoadPreviewAsync(SheetStore.OlderPreviewPathFor(roll.Id));
             }
             if (bmp is null) return;
             if (version != card.CoverLoadVersion || !_all.Contains(card)) { bmp.Dispose(); return; }

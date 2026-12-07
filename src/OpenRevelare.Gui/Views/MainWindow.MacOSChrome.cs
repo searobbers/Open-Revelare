@@ -14,8 +14,7 @@ public partial class MainWindow
         ExtendClientAreaTitleBarHeightHint = 0;
         ExtendClientAreaToDecorationsHint = true;
 
-        // The extra half point at the top balances the one-point bottom border.
-        NavigationToolbar.Padding = new Thickness(8, 4.5, 8, 3.5);
+        NavigationToolbar.Padding = new Thickness(8, 4);
         Opened += (_, _) => QueueMacWindowButtonLayout();
         Activated += (_, _) => QueueMacWindowButtonLayout();
         NavigationToolbar.SizeChanged += (_, _) => QueueMacWindowButtonLayout();

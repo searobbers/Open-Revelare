@@ -26,6 +26,7 @@ internal static class FilmIndexCover
     private const double HoleHeight = SprocketZone * .76;
     private const double EdgeTextHeight = StandardWidth * .068;
     private const double SprocketShift = StandardWidth * .022;
+    private const double SprocketInset = EdgeTextHeight - SprocketShift + (SprocketZone - HoleHeight) / 2;
     private const double SheetInset = StandardWidth * .18;
     private const double RowGap = StandardWidth * .14;
     private const int PreviewSlots = 4;
@@ -52,6 +53,8 @@ internal static class FilmIndexCover
         + PreviewLayout.RowWidth(PreviewSlots, PreviewLayout.Leader);
     internal static double PreviewAspect => PreviewWidth / PreviewHeight;
     private static readonly string[] CanisterColors = ["#C87B35", "#B64343", "#3D865C", "#3C72A3", "#9170A1", "#C6A34A"];
+    private const int DxModules = 31;
+    private const double DxHalfPitch = 4 * SprocketPitch;
 
     internal sealed record Layout(double FrameW, double FrameH, double Gap, int Columns, int FirstColumns,
                                   double CanisterSpace, double Leader, double Inset, double Band, bool Perforated)
@@ -347,8 +350,8 @@ internal static class FilmIndexCover
             var slot = new Rect(firstX + i * layout.Advance, strip.Y + layout.Band, layout.FrameW, layout.FrameH);
             DrawFrame(ctx, frames[start + i], slot, images, rotateToGate: fullIndex);
         }
-        if (layout.Perforated) DrawSprockets(ctx, strip, layout, leader - leaderShoulder, leadingFilm);
         DrawEdgeText(ctx, strip, layout, start, count, firstX, label, indices);
+        if (layout.Perforated) DrawSprockets(ctx, strip, layout, leader - leaderShoulder, leadingFilm);
     }
 
     private static StreamGeometry StripOutline(Rect strip, double leader, double leaderShoulder, bool perforated, bool squareStart)
@@ -409,42 +412,128 @@ internal static class FilmIndexCover
     private static void DrawSprockets(DrawingContext ctx, Rect strip, Layout layout, double leader, double leadingFilm = 0)
     {
         var hole = new SolidColorBrush(Color.FromRgb(244, 237, 223));
-        double offset = EdgeTextHeight - SprocketShift + (SprocketZone - HoleHeight) / 2;
         double first = strip.X + leadingFilm + layout.Inset - layout.Gap / 2 + (SprocketPitch - HoleWidth) / 2;
         while (first - SprocketPitch >= strip.X) first -= SprocketPitch;
         if (first < strip.X) first += SprocketPitch;
         double r = HoleWidth * .28;
         for (double x = first; x + HoleWidth <= strip.Right + 1e-6; x += SprocketPitch)
         {
-            ctx.DrawRectangle(hole, null, new Rect(x, strip.Y + offset, HoleWidth, HoleHeight), r, r);
+            ctx.DrawRectangle(hole, null, new Rect(x, strip.Y + SprocketInset, HoleWidth, HoleHeight), r, r);
             if (x + HoleWidth <= strip.Right - leader + HoleWidth * .75)
-                ctx.DrawRectangle(hole, null, new Rect(x, strip.Bottom - offset - HoleHeight, HoleWidth, HoleHeight), r, r);
+                ctx.DrawRectangle(hole, null, new Rect(x, strip.Bottom - SprocketInset - HoleHeight, HoleWidth, HoleHeight), r, r);
         }
     }
 
     private static void DrawEdgeText(DrawingContext ctx, Rect strip, Layout layout, int start, int count,
                                      double firstX, string label, IReadOnlyList<int>? indices)
     {
-        var ink = new SolidColorBrush(Color.FromRgb(246, 171, 66));
+        var ink = new SolidColorBrush(layout.Perforated ? Color.FromRgb(239, 183, 98) : Color.FromRgb(246, 171, 66));
         double height = layout.Perforated ? EdgeTextHeight : layout.Band;
-        double size = height * (layout.Perforated ? .86 : .74);
+        double size = height * (layout.Perforated ? .76 : .74);
         int step = layout.FrameW == 18 ? 2 : 1;
-        double labelWidth = Math.Min(StandardWidth, layout.FrameW * step) * .94;
-        var stock = EdgeText(label, size, ink);
-        if (stock.Width > labelWidth) stock = EdgeText(label, size * labelWidth / stock.Width, ink);
-        for (int i = 0; i < (indices?.Count ?? count); i += step)
+        double labelWidth = Math.Min(StandardWidth, layout.FrameW * step) * (layout.Perforated ? .80 : .94);
+        string stockLabel = layout.Perforated ? label.ToUpperInvariant() : label;
+        var stock = EdgeText(stockLabel, size, ink);
+        if (stock.Width > labelWidth)
+            stock = EdgeText(stockLabel, size * labelWidth / stock.Width, ink);
+        int visibleFrames = indices?.Count ?? count;
+        for (int i = 0; i < visibleFrames; i += step)
         {
             int number = (indices?[i] ?? start + i) / step + 1;
             double x = firstX + i * layout.Advance;
-            double bottom = strip.Bottom - height * .38;
+            double baseline = strip.Bottom - height * .38;
             ctx.DrawText(stock, new Point(x, strip.Y + height * .38 - stock.Height / 2));
             var digits = EdgeText(number.ToString(CultureInfo.InvariantCulture), size, ink);
-            ctx.DrawText(digits, new Point(x + layout.FrameW * .03, bottom - digits.Height / 2));
-            if (!layout.Perforated) continue;
-            var suffix = EdgeText($"{number}A", size * .85, ink);
-            ctx.DrawText(suffix, new Point(x + layout.FrameW * step * .52, bottom - suffix.Height / 2));
-            double mark = size * .32;
-            ctx.FillRectangle(ink, new Rect(x + layout.FrameW * step - size * .45, bottom - mark / 2, mark, mark));
+            if (!layout.Perforated)
+            {
+                ctx.DrawText(digits, new Point(x + layout.FrameW * .03, baseline - digits.Height / 2));
+                continue;
+            }
+
+            double span = layout.Advance * Math.Min(step, visibleFrames - i) - layout.Gap;
+            ctx.DrawText(digits, new Point(x + span - digits.Width - 1, strip.Y + height * .38 - digits.Height / 2));
+            if (span < DxHalfPitch - 1 || !DrawFrameEdge(ctx, ink, x, strip.Bottom, span, number, stockLabel))
+                ctx.DrawText(digits, new Point(x + span * .03, baseline - digits.Height / 2));
+        }
+    }
+
+    // DX edge printing uses one clock and one data track per four sprocket holes.
+    // Measurements reference SpektraLab's published ISO 1007 layout notes.
+    private static bool DrawFrameEdge(DrawingContext ctx, IBrush ink, double x, double bottom, double span, int frame, string label)
+    {
+        string stock = label.Replace("-", "", StringComparison.Ordinal);
+        if (stock.Contains("VISION3", StringComparison.Ordinal) || stock.Contains("CINESTILL", StringComparison.Ordinal) ||
+            stock.Contains("KODACHROME", StringComparison.Ordinal) || stock.Contains("VELVIA", StringComparison.Ordinal) ||
+            stock.Contains("PROVIA", StringComparison.Ordinal) || stock.Contains("TRIX", StringComparison.Ordinal) ||
+            stock.Contains("TMAX", StringComparison.Ordinal) || stock.Contains("ACROS", StringComparison.Ordinal)) return false;
+
+        // Unknown stock leaves the stock field blank in the decorative edge print.
+        int stockCode = stock switch
+        {
+            _ when stock.Contains("PORTRA 400", StringComparison.Ordinal) => 1277,
+            _ when stock.Contains("PORTRA 800", StringComparison.Ordinal) => 1278,
+            _ when stock.Contains("PORTRA 160NC", StringComparison.Ordinal) || stock.Contains("PORTRA 160VC", StringComparison.Ordinal) => 1275,
+            _ when stock.Contains("PORTRA 160", StringComparison.Ordinal) => 1534,
+            _ when stock.Contains("GOLD 200", StringComparison.Ordinal) => 1548,
+            _ when stock.Contains("EKTAR 100", StringComparison.Ordinal) => 1307,
+            _ when stock.Contains("ULTRAMAX 400", StringComparison.Ordinal) => 1313,
+            _ when stock.Contains("FUJIFILM C200", StringComparison.Ordinal) => 1550,
+            _ when stock.Contains("FUJIFILM XTRA 400", StringComparison.Ordinal) => 628,
+            _ => 0,
+        };
+        double length = stockCode == 628 ? 14.1 : 12.7;
+        for (int half = 0; half * DxHalfPitch + 16.6 <= span; half++)
+        {
+            double codeX = x + .95 + half * DxHalfPitch;
+            bool suffix = (half & 1) != 0;
+            int number = frame + half / 2;
+            DrawDxCode(ctx, ink, codeX, bottom, length, stockCode, number, suffix);
+
+            var text = EdgeText(suffix ? $"{number}A" : number.ToString(CultureInfo.InvariantCulture), suffix ? 1.25 : 1.72, ink);
+            double textX = Math.Min(codeX + length + 1.65, x + span - text.Width);
+            if (textX <= codeX + length) continue;
+            ctx.DrawText(text, new Point(textX, bottom - text.Height - (suffix ? .60 : .05)));
+            if (suffix)
+            {
+                double tip = Math.Min(codeX + 18, x + span - .35);
+                double tail = Math.Min(codeX + length + .8, tip - .85);
+                ctx.FillRectangle(ink, new Rect(tail, bottom - .41, tip - tail - .53, .18));
+                var head = new StreamGeometry();
+                using (var arrow = head.Open())
+                {
+                    arrow.BeginFigure(new Point(tip - .65, bottom - .58), true);
+                    arrow.LineTo(new Point(tip, bottom - .32));
+                    arrow.LineTo(new Point(tip - .65, bottom - .06));
+                    arrow.EndFigure(true);
+                }
+                ctx.DrawGeometry(ink, null, head);
+            }
+        }
+        return true;
+    }
+
+    private static void DrawDxCode(DrawingContext ctx, IBrush ink, double x, double bottom, double width,
+        int stockCode, int frame, bool suffix)
+    {
+        uint payload = (uint)((stockCode >> 4) << 15 | (stockCode & 15) << 10 | Math.Clamp(frame, 0, 63) << 4);
+        if (suffix) payload |= 1u << 3;
+        payload |= (uint)(System.Numerics.BitOperations.PopCount(payload) & 1) << 1;
+        const uint clock = 0b11111_01010101010101010101010_111;
+        uint data = 0b10101u << 26 | payload << 3 | 0b101u;
+        double module = width / DxModules;
+        DrawTrack(clock, bottom - 2.17, 1.31);
+        DrawTrack(data, bottom - .87, .87);
+
+        void DrawTrack(uint row, double top, double height)
+        {
+            int bit = DxModules - 1;
+            while (bit >= 0)
+            {
+                if ((row & (1u << bit)) == 0) { bit--; continue; }
+                int first = bit;
+                while (bit >= 0 && (row & (1u << bit)) != 0) bit--;
+                ctx.FillRectangle(ink, new Rect(x + (DxModules - 1 - first) * module, top, (first - bit) * module, height));
+            }
         }
     }
 
