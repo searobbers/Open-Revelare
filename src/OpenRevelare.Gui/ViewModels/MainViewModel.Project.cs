@@ -315,7 +315,8 @@ public partial class MainViewModel
         // Recompute the roll-level ops (never stored in the file) from their source paths.
         double[,]? dm = null, cm = null; ImageBuffer? lcc = null;
         string? calibrationWarning = null, lccWarning = null;
-        var contentPaths = data.Frames.Where(f => !f.IsVirtual).Select(f => f.SourcePath).ToList();
+        var contentPaths = data.Frames.Where(f => !f.IsVirtual).Select(f => f.SourcePath)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         await Task.Run(() =>
         {
             try
@@ -395,6 +396,8 @@ public partial class MainViewModel
         _useRelativeProjectPaths = data.UseRelativePaths;
         SetTiffInputAssumption(incomingTiffInputAssumption);
         _captureWorkflow = data.Meta.CaptureWorkflow;
+        RestoreCalibrationRegion(ReadCalibrationRegion(data), data.Meta.AutoCalibrationRegionPercent);
+        RestoreSplitCalibrationRegions(data);
         // 旧模型的工程载入后画面会变——面板顶部据此提示重跑标定。
         _legacyCalibration = data.NeedsRecalibration;
         NeedsRecalibration = data.NeedsRecalibration;
@@ -420,6 +423,7 @@ public partial class MainViewModel
         Notes.DevLab = data.Meta.DevLab; Notes.DevProcess = data.Meta.DevProcess;
         Notes.DevDate = data.Meta.DevDate; Notes.Location = data.Meta.Location;
         Notes.RollNote = data.Meta.RollNote; Notes.Format = data.Meta.Format;
+        Notes.Canister = data.Meta.Canister;
 
         // Rebuild under the incoming colour state. Preparation deliberately did not populate
         // shared caches, so no outgoing decode can be mistaken for one of these frames.
@@ -472,6 +476,7 @@ public partial class MainViewModel
             foreach (Project.Frame pf in data.Frames)
             {
                 FrameParams fp = pf.Params;
+                if (data.Meta.CalibrationRegion is null) fp.CalibrationRegion = null;
                 fp.DecoupleMatrix = dm; fp.DecoupleMode = DecoupleMode.Linear; fp.DecoupleChromaMatrix = cm;
                 fp.LccFlatField = incomingLccEnabled ? lcc : null;
                 Frames.Add(new RollFrame(pf.SourcePath, pf.IsVirtual)
@@ -887,6 +892,7 @@ public partial class MainViewModel
         _roll = null;
         _rollDirty = false;
         _sheetDirty = false;
+        _rollWarm = false;
         SetColorPipelineVersion(ColorPipelineVersion.ManagedV2);
         _useRelativeProjectPaths = false;
         SetSaveState(ProjectSaveState.None);
@@ -895,6 +901,7 @@ public partial class MainViewModel
         // previous roll's choice. LoadRollWithConfigAsync sets the deliberate choice first.
         if (!_configLoad) SetTiffInputAssumption(TiffInputAssumption.Unspecified);
         Notes.Reset();            // notes are per-roll; a new roll starts blank
+        RestoreCalibrationRegion(null);
         _thumbCts?.Cancel();
         _warmCts?.Cancel();
         CancelRollAnalysis();
@@ -946,6 +953,7 @@ public partial class MainViewModel
         {
             frame.Params.IsPositiveFilm = isPositiveFilm;
             frame.Params.Monochrome = monochrome;
+            frame.Params.SprocketEnabled = !isPositiveFilm && Settings.Current.EnableSprocketMaskOnImport;
         }
         SyncFilmType(isPositiveFilm, monochrome);
         // Select per source before the first decode, inversion, thumbnail, or project registration.
@@ -990,7 +998,8 @@ public partial class MainViewModel
         // Fire and forget: the import must return as soon as frame 1 is on screen. Awaiting the
         // roll here is what made importing feel like it hung — it did not come back until every
         // frame in the roll had been decoded.
-        if (!_cfgAutoInvert || RollImported is null) StartRollWarmUp();
+        if (isPositiveFilm || RollImported is null
+            || (!_cfgAutoInvert && !Settings.Current.EnableSprocketMaskOnImport)) StartRollWarmUp();
         ReleaseBulkBuffers();   // the calibration/import full-res decodes are dead; uncommit them
         await Task.CompletedTask;
     }
@@ -1088,7 +1097,7 @@ public partial class MainViewModel
             var pre = SplitCropOf(frame);
             PreviewCache.Entry entry = await PreviewAsync(frame.Path, pre);
             if (tok != _switchToken) return;   // superseded by a newer switch
-            AdoptPreview(frame, entry, pre, PreviewKey(frame.Path, pre));
+            AdoptPreview(entry, pre, PreviewKey(frame.Path, pre), frame.Path);
             // Release the export buffer when we leave its frame: it is ~288 MB at 24 MP and close
             // to a gigabyte at 80 MP, and nothing but an export of THAT frame will ever read it.
             // Staying on one frame still exports → tweak → re-exports on a single decode.
@@ -1102,6 +1111,18 @@ public partial class MainViewModel
             HasImage = true;
             LoadParams(frame.Params);          // sets UI (suppressed) + renders
             _paramsLoaded = true;              // _cropRect now describes THIS frame
+            if (_pendingSprocketPrompt && !HasCalibrationRegion)
+            {
+                int editVersion = _editVersion;
+                var region = await EstimateImportedCalibrationRegionAsync(frame, entry, tok);
+                if (tok != _switchToken || _disposed) return;
+                if (region is { } detected && editVersion == _editVersion && !HasCalibrationRegion)
+                {
+                    int percent = Math.Clamp(Settings.Current.AutoCalibrationRegionPercent, 10, 100);
+                    RestoreCalibrationRegion(ScaleCalibrationRegion(detected, percent / 100d), percent);
+                    MarkRollDirty();
+                }
+            }
             ProtectNearbyPreviews(frame);
             SchedulePreviewWarmup();
             int idx = Frames.IndexOf(frame);
@@ -1158,6 +1179,7 @@ public partial class MainViewModel
         TBaseR = p.TBase[0]; TBaseG = p.TBase[1]; TBaseB = p.TBase[2];
         DMinPerChannel = (double[])p.DMinPerChannel.Clone();
         DMaxPerChannel = (double[])p.DMaxPerChannel.Clone();
+        DensitySyncLocked = p.DensitySyncLocked;
         // 存下来的 wb_gains 照常载入、照常参与渲染，并回显到 Display 的色温/色调滑块——旧工程的
         // 观感逐位不变。
         //
@@ -1185,6 +1207,8 @@ public partial class MainViewModel
         // Geometry
         Rotation = p.Rotation; _quarterTurns = p.QuarterTurns; _flipH = p.FlipH; _flipV = p.FlipV;
         _cropRect = p.CropRect;
+        _frameCalibrationRegion = p.CalibrationRegion;
+        OnPropertyChanged(nameof(VisibleCalibrationRegion));
         OnPropertyChanged(nameof(CanSyncReferenceCrop));
         _splitCell = p.SplitCell;
         if (!_calibrationDiagnosticsRollWide)

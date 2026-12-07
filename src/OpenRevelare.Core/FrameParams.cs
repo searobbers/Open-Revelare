@@ -153,6 +153,8 @@ public sealed class FrameParams
     /// </summary>
     public double[] DMinPerChannel { get; set; } = { 0.0, 0.0, 0.0 };
 
+    public bool DensitySyncLocked { get; set; }
+
     /// <summary>
     /// 这卷是黑白负片：三个通道承载的是同一张银影，不是三层染料。
     ///
@@ -534,6 +536,9 @@ public sealed class FrameParams
     /// <summary>Normalised crop rect (x,y,w,h) in [0,1]; null = no crop.</summary>
     public (double X, double Y, double W, double H)? CropRect { get; set; }
 
+    /// <summary>Automatic calibration sample area, in oriented whole-file coordinates.</summary>
+    public (double X, double Y, double W, double H)? CalibrationRegion { get; set; }
+
     /// <summary>
     /// The share of the source file this frame was cut from at import — its cell of a split
     /// strip — or null when the frame owns the whole file.
@@ -551,6 +556,8 @@ public sealed class FrameParams
     /// right. Also null for virtual copies of a whole frame — they genuinely share every pixel.
     /// </summary>
     public (double X, double Y, double W, double H)? SplitCell { get; set; }
+    public ManualSplitLayout? ManualSplit { get; set; }
+    public Guid? ManualSplitParentId { get; set; }
     /// <summary>Straighten rotation in degrees (clockwise). 0 = none.</summary>
     public string AutoCropReviewReason { get; set; } = "";
     public AutoCropRecovery? AutoCropRecovery { get; set; }
@@ -569,6 +576,7 @@ public sealed class FrameParams
         TBase = (double[])TBase.Clone(),
         DMaxPerChannel = (double[])DMaxPerChannel.Clone(),
         DMinPerChannel = (double[])DMinPerChannel.Clone(),
+        DensitySyncLocked = DensitySyncLocked,
         ChromaChannelScale = (double[])ChromaChannelScale.Clone(),
         Monochrome = Monochrome,
         IsPositiveFilm = IsPositiveFilm,
@@ -623,7 +631,10 @@ public sealed class FrameParams
         AutoCropReviewReason = AutoCropReviewReason,
         AutoCropRecovery = AutoCropRecovery,
         CropRect = CropRect,
+        CalibrationRegion = CalibrationRegion,
         SplitCell = SplitCell,
+        ManualSplit = ManualSplit,
+        ManualSplitParentId = ManualSplitParentId,
         Rotation = Rotation,
         QuarterTurns = QuarterTurns,
         FlipH = FlipH,

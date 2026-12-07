@@ -41,9 +41,9 @@ public partial class MainViewModel
                 ReportLongTask(Loc.F($"逐张校准 {i + 1}/{frames.Length} · {frame.FileName}"));
                 try
                 {
-                    FrameParams p = frame.Params.Clone();
+                    FrameParams p = SetCalibrationSampling(frame.Params.Clone(), frame.Params.CropRect);
                     var box = SplitCropOf(frame);
-                    var crop = box is { } b && SplitRectOf(frame) is { } rect ? Relative(rect, b) : p.CropRect;
+                    var crop = CalibrationRawCrop(p, box) ?? RawCompositionCrop(p, box);
                     var entry = await PreviewAsync(frame.Path, box, pipelineVersion, inputAssumption).WaitAsync(ct);
                     // Match the single-frame board measurement. The middle and last source
                     // references recur, so measure each of those only once for the batch.
@@ -73,7 +73,8 @@ public partial class MainViewModel
                             ReferenceEquals(raw, values) ? null : values, cut, useMode: true, allowNeutralCarrier: p.Monochrome);
                         double[] dMin = TBaseToDensity(baseTransmittance);
                         ImageBuffer mask = crop is { } c ? Geometry.ApplyCrop(raw, c) : raw;
-                        ImageBuffer keptValues = crop is { } r ? Geometry.ApplyCrop(values, r) : values;
+                        ImageBuffer keptValues = ReferenceEquals(raw, values) ? mask
+                            : crop is { } r ? Geometry.ApplyCrop(values, r) : values;
                         var (span, estimate) = EstimateFrameHighlight(mask, keptValues, dMin, cut, positiveWithBorder: false);
                         if (span is null) throw new InvalidOperationException(Loc.T("这一帧测不到可用的高光。"));
                         return new FrameAutoResult(dMin, AddDMin(span, dMin), physicalBase, estimate);

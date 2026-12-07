@@ -56,6 +56,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        if (OperatingSystem.IsMacOS())
+            SetUpMacWindowChrome();
         SyncQuickPreferenceControls();
         SetUpDropImport();
         SizeChanged += (_, _) => { UpdateWorkspaceLayout(); UpdateRollProgressPlacement(); };
@@ -153,6 +155,7 @@ public partial class MainWindow : Window
                     return accepted;
                 };
                 vm.PickFileAsync = PickPrintLutFileAsync;
+                vm.Frames.CollectionChanged += (_, _) => Dispatcher.UIThread.Post(PrunePureNegJobs);
                 vm.PropertyChanged += (_, args) =>
                 {
                     if (args.PropertyName == nameof(MainViewModel.HasImage)) UpdateWorkspaceLayout();
@@ -167,11 +170,19 @@ public partial class MainWindow : Window
                     if (args.PropertyName is nameof(MainViewModel.IsLibraryMode) or nameof(MainViewModel.ShowRollProgressBanner))
                         UpdateRollProgressPlacement();
                     if (args.PropertyName is nameof(MainViewModel.CurrentFrame) or nameof(MainViewModel.IsLibraryMode))
+                    {
+                        if (_calibrationResize is not null) EndOverlayGesture();
+                        if (_mode is SampleMode.ManualSplit or SampleMode.CalibrationRegion) ExitMode();
                         CloseDustToolbar();
+                    }
+                    if (args.PropertyName is nameof(MainViewModel.VisibleCalibrationRegion) or nameof(MainViewModel.CurrentFrame))
+                        RenderCalibrationRegion();
                     if (DustToolbar.IsVisible && args.PropertyName is (nameof(MainViewModel.CanUndo) or nameof(MainViewModel.CanRedo)))
                         UpdateDustToolbar();
                     if (args.PropertyName is nameof(MainViewModel.HasLongTask) or nameof(MainViewModel.IsBusy))
                         UpdateDustToolbar();
+                    if (args.PropertyName == nameof(MainViewModel.IsBusy) && !vm.IsBusy)
+                        Dispatcher.UIThread.Post(OpenRequestedDustFrame);
                     if (args.PropertyName == nameof(MainViewModel.HasLongTask) && !vm.HasLongTask && vm.Patch is null)
                         SyncSharpPatch();
                     OnWindowsPresentationViewModelPropertyChanged(vm, args.PropertyName);
@@ -182,7 +193,7 @@ public partial class MainWindow : Window
                     // The crop frame belongs to the picture it was placed on. Carrying it to the
                     // next frame leaves a box sitting over a composition nobody chose it for, and
                     // the arriving frame's own crop stays suppressed while it does.
-                    if (_mode == SampleMode.Crop) ExitMode();
+                    if (_mode is SampleMode.Crop or SampleMode.ManualSplit or SampleMode.CalibrationRegion) ExitMode();
                     SyncCropPreset(vm);
                     ResetZoom();   // a new frame → back to fit
                 };
@@ -204,6 +215,8 @@ public partial class MainWindow : Window
 
         // Zoom/pan transform on the whole preview stack (image + overlay move together).
         ZoomGrid.RenderTransform = new TransformGroup { Children = { _scale, _translate } };
+        ViewPort.AddHandler(Gestures.PointerTouchPadGestureMagnifyEvent, OnViewportMagnify);
+        AddHandler(KeyDownEvent, OnHoveredSliderArrow, RoutingStrategies.Tunnel);
 
         // A resize changes the letterbox and the fit scale, so the pan clamp and the zoom
         // percentage both go stale unless the transform is recomputed.
@@ -218,6 +231,8 @@ public partial class MainWindow : Window
         Deactivated += (_, _) =>
         {
             EndOverlayGesture();
+            ResetSplitShortcuts();
+            _splitPointer = null;
             DustBrushRing.IsVisible = false;
             QueueDustPresentation();
         };
@@ -314,7 +329,7 @@ public partial class MainWindow : Window
     private enum SampleMode
     {
         None, FilmBase, DMax, NeutralGrey, DisplayNeutral, Black, White, Crop, DustAdd, DustErase,
-        StraightenH, StraightenV,
+        StraightenH, StraightenV, ManualSplit, CalibrationRegion,
     }
 
     /// <summary>The straighten tools drag a LINE, not a rect — they read an angle, not a region.</summary>
@@ -380,6 +395,7 @@ public partial class MainWindow : Window
 
     // ── Zoom / pan (visual transform on the whole preview stack; sampling math is
     // unaffected because GetPosition(Overlay) returns pre-transform local coords) ──
+    private const double MaxZoom = 80.0;
     private double _zoom = 1.0;          // 1.0 = fit-to-window
     private Point _pan;                  // translate in viewport space
     private bool _panning;
@@ -544,10 +560,19 @@ public partial class MainWindow : Window
         UpdatePanCursor();
         UpdatePatchLayout();
         RenderCropFrame();
+        RenderManualSplit();
+        RenderCalibrationRegion();
         QueueWindowsPresentation();
     }
 
-    private void ResetZoom() { _zoom = 1.0; _pan = default; ApplyTransform(); Vm?.ClearSharpPatch(); }
+    private void ResetZoom()
+    {
+        _zoom = 1.0;
+        _pan = default;
+        _patchDebounce?.Stop();
+        Vm?.ClearSharpPatch();
+        ApplyTransform();
+    }
 
     // ── Crop frame: coordinate helpers ──────────────────────────────────────────
     /// <summary>Overlay point → normalised image coords (undoing the Uniform letterbox).</summary>
@@ -633,13 +658,18 @@ public partial class MainWindow : Window
     /// <summary>Which handle the cursor is over. Tolerance is in SCREEN pixels, so grabbing is
     /// equally easy at any zoom — hence the division by the zoom factor.</summary>
     private string? CropHitHandle(Point p)
+        => _cropDraft is { } crop ? HitFrameHandle(p, crop, allowMove: true) : null;
+
+    private string? HitFrameHandle(Point p, (double X, double Y, double W, double H) c, bool allowMove)
     {
-        if (_cropDraft is not { } c || LetterboxRect() is not { } b) return null;
+        if (LetterboxRect() is not { } b) return null;
         double left = b.X + c.X * b.Width, right = b.X + (c.X + c.W) * b.Width;
         double top = b.Y + c.Y * b.Height, bottom = b.Y + (c.Y + c.H) * b.Height;
         double tol = HandleGrabTol / Math.Max(_zoom, 1e-6);
         bool nl = Math.Abs(p.X - left) <= tol, nr = Math.Abs(p.X - right) <= tol;
         bool nt = Math.Abs(p.Y - top) <= tol, nb = Math.Abs(p.Y - bottom) <= tol;
+        if (!allowMove && nl && nr) { nl = p.X <= (left + right) / 2; nr = !nl; }
+        if (!allowMove && nt && nb) { nt = p.Y <= (top + bottom) / 2; nb = !nt; }
         bool inX = p.X >= left - tol && p.X <= right + tol;
         bool inY = p.Y >= top - tol && p.Y <= bottom + tol;
         if (nt && nl) return "tl";
@@ -650,7 +680,7 @@ public partial class MainWindow : Window
         if (nb && inX) return "b";
         if (nl && inY) return "l";
         if (nr && inY) return "r";
-        if (p.X > left && p.X < right && p.Y > top && p.Y < bottom) return "move";
+        if (allowMove && p.X > left && p.X < right && p.Y > top && p.Y < bottom) return "move";
         return null;
     }
 
@@ -1023,6 +1053,8 @@ public partial class MainWindow : Window
     {
         if (_dustReviewDraft is not null)
             Dispatcher.UIThread.Post(CheckDustReviewGeometry, DispatcherPriority.Background);
+        if (_manualSplit is not null)
+            Dispatcher.UIThread.Post(RefreshManualSplitScene, DispatcherPriority.Background);
         PixelSize size = Vm?.PreviewImage?.PixelSize ?? default;
         if (size != _lastPreviewSize)
         {
@@ -1033,7 +1065,7 @@ public partial class MainWindow : Window
         {
             // Same size, new pixels: the zoom/pan state is unchanged, but everything drawn from
             // the letterbox still has to be re-placed against the bitmap that just arrived.
-            Dispatcher.UIThread.Post(() => { UpdatePatchLayout(); RenderCropFrame(); },
+            Dispatcher.UIThread.Post(() => { UpdatePatchLayout(); RenderCropFrame(); RenderCalibrationRegion(); },
                                      DispatcherPriority.Background);
         }
         // Every render invalidates the patch (the VM drops it), so re-ask for the new
@@ -1058,35 +1090,55 @@ public partial class MainWindow : Window
         // Floor is MinZoom(), not 1.0, so this still works on a cropped frame that fit has
         // upscaled — see MinZoom. The ceiling is generous: a 100 MP scan in a small window needs
         // a larger multiple of fit to reach 1:1 than a 24 MP one does.
-        double target = Math.Clamp(oneToOne, MinZoom(), 80.0);
-        // Zoom about the viewport centre.
-        Point c = new(ViewPort.Bounds.Width / 2, ViewPort.Bounds.Height / 2);
-        double factor = target / _zoom;
-        _pan = new Point(c.X - (c.X - _pan.X) * factor, c.Y - (c.Y - _pan.Y) * factor);
-        _zoom = target;
-        ApplyTransform();
-        SyncSharpPatch();
+        ZoomAt(new Point(ViewPort.Bounds.Width / 2, ViewPort.Bounds.Height / 2), oneToOne);
     }
 
     private void OnViewportWheel(object? sender, PointerWheelEventArgs e)
     {
         if (Vm?.HasImage != true) return;
-        Point cur = e.GetPosition(ViewPort);
-        // Same ceiling as 实际像素: on a high-resolution scan 1:1 is itself a large multiple of
-        // fit, and a wheel that stopped at 40 could not reach the zoom the button jumps to.
-        double newZoom = Math.Clamp(_zoom * (e.Delta.Y > 0 ? 1.15 : 1 / 1.15), MinZoom(), 80.0);
-        double factor = newZoom / _zoom;
-        _pan = new Point(cur.X - (cur.X - _pan.X) * factor, cur.Y - (cur.Y - _pan.Y) * factor);
-        _zoom = newZoom;
+        ZoomAt(e.GetPosition(ViewPort), _zoom * WheelZoomFactor(e.Delta.Y, OperatingSystem.IsMacOS()));
+        e.Handled = true;
+    }
+
+    internal static double WheelZoomFactor(double delta, bool proportional)
+    {
+        if (!double.IsFinite(delta)) return 1;
+        // macOS sends fractional deltas even for the small residual motion at the end of a scroll.
+        return Math.Pow(1.15, proportional ? delta : Math.Sign(delta));
+    }
+
+    private void OnViewportMagnify(object? sender, PointerDeltaEventArgs e)
+    {
+        if (Vm?.HasImage != true) return;
+        // Avalonia forwards NSEvent.magnification as the relative change since the last event.
+        ZoomAt(e.GetPosition(ViewPort), _zoom * (1 + e.Delta.Y));
+        e.Handled = true;
+    }
+
+    private void ZoomAt(Point anchor, double requestedZoom)
+    {
+        if (!double.IsFinite(requestedZoom) || requestedZoom <= 0) return;
+        double target = Math.Clamp(requestedZoom, MinZoom(), MaxZoom);
+        if (target == _zoom) return;
+
+        // Use viewport coordinates, outside the transformed grid, so the anchor doesn't move
+        // when the transform changes. ClampPan still keeps the image within its visible edges.
+        double factor = target / _zoom;
+        _pan = new Point(anchor.X - (anchor.X - _pan.X) * factor,
+                         anchor.Y - (anchor.Y - _pan.Y) * factor);
+        bool zoomingOut = target < _zoom;
+        _zoom = target;
+        // A zoom-out exposes pixels beyond the old patch. Clear it and cancel any in-flight
+        // render before presenting the wider view, including above the sharp-patch threshold.
+        if (zoomingOut) Vm?.ClearSharpPatch();
         ApplyTransform();
         SyncSharpPatch();
-        e.Handled = true;
     }
 
     private ToggleButton[] AllToggles() => new[]
     {
         FilmBaseBtn, DMaxBtn, GreyBtn, BlackBtn, WhiteBtn, CropBtn, DustAddBtn, DustEraseBtn,
-        StraightenHBtn, StraightenVBtn,
+        StraightenHBtn, StraightenVBtn, ManualSplitBtn, CalibrationRegionBtn,
     };
 
     private void SetTogglesExcept(ToggleButton? keep)
@@ -1098,6 +1150,7 @@ public partial class MainWindow : Window
     private void EnterMode(SampleMode mode, string banner, bool useNegative)
     {
         EndOverlayGesture();
+        if (mode != SampleMode.ManualSplit) CloseManualSplit();
         if (mode is not (SampleMode.DustAdd or SampleMode.DustErase)) CloseDustToolbar();
         // Arming another tool straight from the crop tool goes through here WITHOUT passing
         // ExitMode, so the crop-editing state had nothing to tear it down: CropEditing stayed
@@ -1268,6 +1321,7 @@ public partial class MainWindow : Window
     {
         EndOverlayGesture();
         _mode = SampleMode.None;
+        CloseManualSplit();
         DiscardCropDraft();
         Banner.IsHitTestVisible = false;
         UpdatePanCursor();          // back to hand/arrow depending on zoom
@@ -1294,6 +1348,7 @@ public partial class MainWindow : Window
         SampleMode.DustErase => DustEraseBtn,
         SampleMode.StraightenH => StraightenHBtn,
         SampleMode.StraightenV => StraightenVBtn,
+        SampleMode.CalibrationRegion => CalibrationRegionBtn,
         _ => null,
     };
 
@@ -1357,7 +1412,13 @@ public partial class MainWindow : Window
             {
                 bool saved;
                 IsEnabled = false;
-                try { await _dustTrainingLoadTask; await _dustTrainingSaveTask; saved = await vm.PrepareCloseAsync(); }
+                try
+                {
+                    await StopPureNegJobsAsync();
+                    await _dustTrainingLoadTask;
+                    await _dustTrainingSaveTask;
+                    saved = await vm.PrepareCloseAsync();
+                }
                 finally { IsEnabled = true; }
                 if (saved) { CloseApproved = true; break; }
                 var choice = await new SaveFailureDialog(vm.SaveStatusDetail).ShowDialog<SaveFailureChoice>(this);
@@ -1433,8 +1494,21 @@ public partial class MainWindow : Window
     private static KeyModifiers Accel =>
         OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
 
+    private void OnHoveredSliderArrow(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right) ||
+            Vm is not { HasImage: true, IsLibraryMode: false } ||
+            ((IInputRoot)this).PointerOverElement is not Visual hovered) return;
+
+        // Key events are routed from the focused control. A tunnel handler gives the hovered
+        // slider the arrow without moving focus or letting a focused film strip change frames.
+        if (hovered.FindAncestorOfType<SliderRow>(includeSelf: true) is { IsSliderPointerOver: true } row &&
+            row.TryNudgeWithArrow(e.Key)) e.Handled = true;
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (HandleSplitShortcut(e)) { e.Handled = true; return; }
         bool ctrl = e.KeyModifiers.HasFlag(Accel);
         bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         bool bare = e.KeyModifiers == KeyModifiers.None;
@@ -1447,12 +1521,14 @@ public partial class MainWindow : Window
         else if (e.Key == Key.Escape && _mode == SampleMode.Crop) { CancelCropDraft(); e.Handled = true; }
         else if (e.Key == Key.Escape && IsDustMode)
         { ExitMode(); UpdateDustReviewDisplay(); e.Handled = true; }
-        else if (e.Key == Key.Escape && _panning)
+        else if (e.Key == Key.Escape && (_panning || _calibrationResize is not null))
         { EndOverlayGesture(); UpdatePanCursor(); e.Handled = true; }
-        else if (e.Key == Key.Escape && HasDustReview) { ResetDustReview(); e.Handled = true; }
+        else if (e.Key == Key.Escape && HasDustReview) { CancelCurrentDustReview(); e.Handled = true; }
         else if (e.Key == Key.Escape && _mode != SampleMode.None) { ExitMode(); e.Handled = true; }
         else if ((e.Key == Key.Enter || e.Key == Key.Return) && _mode == SampleMode.Crop)
         { CommitCrop(); e.Handled = true; }
+        else if ((e.Key == Key.Enter || e.Key == Key.Return) && _mode == SampleMode.ManualSplit)
+        { CommitManualSplit(); e.Handled = true; }
         else if (bare && !typing && e.Key == Key.G) { OnLibraryModeClick(this, e); e.Handled = true; }
         else if (bare && !typing && e.Key == Key.D && img) { Vm?.EnterDevelop(); e.Handled = true; }
         else if (bare && !typing && e.Key == Key.F && img) { ResetZoom(); e.Handled = true; }
@@ -1493,6 +1569,14 @@ public partial class MainWindow : Window
         else if (ctrl && shift && e.Key == Key.T) { OnToggleThemeClick(this, e); e.Handled = true; }
         else if (ctrl && e.Key == Key.OemComma) { OnPreferencesClick(this, e); e.Handled = true; }
         base.OnKeyDown(e);
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        _splitShortcutKeys.Remove(e.Key);
+        if (e.Key is Key.LeftCtrl or Key.RightCtrl && !e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            _splitControlRegion = null;
+        base.OnKeyUp(e);
     }
 
     // ── Copy / paste of a frame's parameters ────────────────────────────────────
@@ -1740,6 +1824,7 @@ public partial class MainWindow : Window
 
         if (props.IsRightButtonPressed) { FilmStrip.SelectedItem = frame; return; }
         if (!props.IsLeftButtonPressed) return;
+        if (v.GetSelfAndVisualAncestors().OfType<Button>().Any(button => button.Classes.Contains("dustProgressBadge"))) return;
 
         bool ctrl = e.KeyModifiers.HasFlag(Accel);
         bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
@@ -2205,6 +2290,13 @@ public partial class MainWindow : Window
 
     private void OnOverlayExited(object? sender, PointerEventArgs e)
     {
+        if (_calibrationResize is null) UpdatePanCursor();
+        _splitPointer = null;
+        if (_splitHover is not null)
+        {
+            _splitHover = null;
+            RenderManualSplit();
+        }
         if (!_dragging)
         {
             DustBrushRing.IsVisible = false;
@@ -2230,6 +2322,8 @@ public partial class MainWindow : Window
     {
         _panning = false;
         _dragging = false;
+        _splitDragging = null;
+        EndCalibrationResize();
         EndDustStroke();
         ReleaseOverlayPointer();
         SelRect.IsVisible = SelLine.IsVisible = false;
@@ -2240,6 +2334,8 @@ public partial class MainWindow : Window
     {
         if (IsDustComparing) return;
         var props = e.GetCurrentPoint(Overlay).Properties;
+        if (props.IsLeftButtonPressed && !props.IsMiddleButtonPressed && !_panning && !_dragging
+            && (_mode is SampleMode.None or SampleMode.CalibrationRegion) && BeginCalibrationResize(e)) return;
         // Pan on middle drag from any mode, and on LEFT drag while browsing — left-drag is what
         // people actually reach for, and with no sampling tool armed it had no other job.
         // Right-drag used to pan too; that is now the preview's context menu (适合窗口 / 负片 /
@@ -2248,7 +2344,7 @@ public partial class MainWindow : Window
                           || (props.IsLeftButtonPressed && _mode == SampleMode.None);
         if (panGesture)
         {
-            if (_panning || _dragging) EndOverlayGesture();
+            if (_panning || _dragging || _calibrationResize is not null) EndOverlayGesture();
             Overlay.Focusable = true;
             Overlay.Focus();
             if (CanPan())
@@ -2262,6 +2358,11 @@ public partial class MainWindow : Window
             return;
         }
         if (_mode == SampleMode.None || Vm is null || PreviewBitmap is null) return;
+        if (_mode == SampleMode.ManualSplit)
+        {
+            if (props.IsLeftButtonPressed) PressManualSplit(e);
+            return;
+        }
         _dragStart = e.GetPosition(Overlay);
 
         if (_mode == SampleMode.Crop)
@@ -2301,6 +2402,10 @@ public partial class MainWindow : Window
         }
         else
         {
+            bool calibration = _mode == SampleMode.CalibrationRegion;
+            SelRect.Stroke = calibration ? PreviewOverlayStyle.CalibrationRegionBrush : PreviewOverlayStyle.MarqueeBrush;
+            SelRect.StrokeDashArray = calibration ? PreviewOverlayStyle.CalibrationRegionDash : PreviewOverlayStyle.MarqueeDash;
+            SelRect.Fill = calibration ? null : PreviewOverlayStyle.MarqueeFillBrush;
             Canvas.SetLeft(SelRect, _dragStart.X);
             Canvas.SetTop(SelRect, _dragStart.Y);
             SelRect.Width = 0;
@@ -2321,6 +2426,19 @@ public partial class MainWindow : Window
             ApplyTransform();
             return;
         }
+        if (_calibrationResize is not null) { ResizeCalibrationRegion(pointer); return; }
+        if (!_dragging && (_mode is SampleMode.None or SampleMode.CalibrationRegion) && !IsDustComparing)
+        {
+            if (CalibrationHitHandle(pointer) is { } handle)
+            {
+                Cursor want = CropCursorFor(handle);
+                if (!ReferenceEquals(Overlay.Cursor, want)) Overlay.Cursor = want;
+                return;
+            }
+            if (_mode == SampleMode.None) UpdatePanCursor();
+            else if (!ReferenceEquals(Overlay.Cursor, CropCross)) Overlay.Cursor = CropCross;
+        }
+        if (_mode == SampleMode.ManualSplit) { MoveManualSplit(pointer); return; }
         if (IsDustMode)
         {
             UpdateDustBrushRing(pointer);
@@ -2362,11 +2480,22 @@ public partial class MainWindow : Window
         Canvas.SetTop(SelRect, Math.Min(p.Y, _dragStart.Y));
         SelRect.Width = Math.Abs(p.X - _dragStart.X);
         SelRect.Height = Math.Abs(p.Y - _dragStart.Y);
+        SelRect.StrokeThickness = _mode == SampleMode.CalibrationRegion
+            ? PreviewOverlayStyle.FrameStrokeThickness / _zoom : PreviewOverlayStyle.FrameStrokeThickness;
         QueueWindowsPresentation();
     }
 
     private void OnOverlayReleased(object? sender, PointerReleasedEventArgs e)
     {
+        if (_calibrationResize is not null)
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            ResizeCalibrationRegion(e.GetPosition(Overlay));
+            EndCalibrationResize(commit: true);
+            ReleaseOverlayPointer();
+            e.Handled = true;
+            return;
+        }
         // Panning moved the visible region, so the patch no longer covers what is on screen —
         // re-ask on RELEASE, not per move: a pan is hundreds of events and each one would
         // cancel and restart a render that never finishes.
@@ -2374,6 +2503,14 @@ public partial class MainWindow : Window
         {
             _panning = false; ReleaseOverlayPointer(); UpdatePanCursor();
             SyncSharpPatch();
+            return;
+        }
+        if (_splitDragging is not null)
+        {
+            MoveManualSplit(e.GetPosition(Overlay));
+            _splitDragging = null;
+            ReleaseOverlayPointer();
+            e.Handled = true;
             return;
         }
         if (!_dragging) return;
@@ -2419,6 +2556,12 @@ public partial class MainWindow : Window
         }
 
         var rect = ToNormalisedRect(_dragStart, end);
+        if (mode == SampleMode.CalibrationRegion)
+        {
+            ExitMode();
+            if (rect.HasValue) Vm?.SetCalibrationRegion(rect);
+            return;
+        }
         // BEFORE ExitMode, which restores the positive view and with it clears the negative flag.
         // The rect was drawn on the ORIENTED negative, so it has to come back into the raw
         // buffer's axes while the view that produced it is still the one on screen — mapping it
@@ -3058,17 +3201,7 @@ public partial class MainWindow : Window
         // so the filename prompt has no business coming first.
         if (await Vm.BuildContactThumbsAsync() is not { } thumbs) return;
         var dlg = new ContactSheetDialog(thumbs.Sdr, Vm.Notes, hdrAvailable: thumbs.HasExtended);
-        SheetStyle styleBefore = dlg.Style;
-        SheetAspect aspectBefore = dlg.Aspect;
-        SheetOrientation orientBefore = dlg.Orientation;
-        bool confirmed = await dlg.ShowDialog<bool>(this) == true;
-        // The dialog is also where the printed look, the page proportion and the roll's notes get
-        // changed, and the catalog cover is drawn from all three — so it has to be redrawn whether
-        // or not an export followed. (Notes already dirty the roll on their own; the other two
-        // do not.)
-        if (dlg.Style != styleBefore || dlg.Aspect != aspectBefore || dlg.Orientation != orientBefore)
-            Vm.OnSheetLayoutChanged();
-        if (!confirmed) return;
+        if (!await dlg.ShowDialog<bool>(this)) return;
 
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {

@@ -7,40 +7,7 @@
              x:DataType="vm:LibraryViewModel"
              x:Class="OpenRevelare.Gui.Views.LibraryView">
 
-    <UserControl.Styles>
-        <!-- Everything on this wall is clickable, so everything on it has to react to the
-             pointer. Border only — a background change would fight the contact sheet's paper.
-             Nothing lifts, scales or shadows on hover either: that is a web gallery's idiom,
-             and here it would set a wall of photographs in motion under the cursor. -->
-        <Style Selector="Border.tile">
-            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
-                    <BrushTransition Property="Background" Duration="0:0:0.12" />
-                </Transitions>
-            </Setter>
-        </Style>
-        <Style Selector="Border.tile.newTile">
-            <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
-        </Style>
-        <Style Selector="Border.tile:pointerover">
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentSoftBrush}" />
-            <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
-        </Style>
-        <!-- Selected reads as a filled-in border, not a colour wash: the card is mostly a
-             photograph, and tinting it would lie about the print. -->
-        <Style Selector="Border.tile.selected">
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-        </Style>
-        <Style Selector="Border.tile.selected:pointerover">
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
-        </Style>
-    </UserControl.Styles>
-
-    <!-- The 图库 module: one card per roll, the card's picture is that roll's contact sheet.
-         Nothing here decodes a negative — a card is one JPEG read straight to card width. -->
+    <!-- Each project has a full-width film strip preview. -->
     <Grid ColumnDefinitions="Auto,*" Background="{DynamicResource BgBrush}">
 
         <!-- ══ 筛选侧栏 ══════════════════════════════════════════════════════
@@ -111,9 +78,15 @@
                                     <ItemsControl ItemsSource="{Binding Options}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="vm:FilterOption">
-                                                <CheckBox IsChecked="{Binding IsChecked}"
-                                                          Content="{Binding Label}" FontSize="{DynamicResource FontSm}"
-                                                          MinHeight="0" Padding="7,1,0,1" />
+                                                <CheckBox IsChecked="{Binding IsChecked}" AutomationProperties.Name="{Binding Label}"
+                                                          FontSize="{DynamicResource FontSm}" HorizontalAlignment="Stretch"
+                                                          HorizontalContentAlignment="Stretch" MinHeight="0" Padding="7,1,0,1">
+                                                    <Grid ColumnDefinitions="*,Auto">
+                                                        <TextBlock Text="{Binding Value}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding Count}" Margin="8,0,0,0"
+                                                                   HorizontalAlignment="Right" />
+                                                    </Grid>
+                                                </CheckBox>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
@@ -127,57 +100,21 @@
 
         <!-- The wall starts directly below navigation; its full height belongs to scrolling previews. -->
         <ScrollViewer Name="RollWallScroll" Grid.Column="1" Padding="3,7,12,12"
-                      VerticalScrollBarVisibility="Auto" IsVisible="{Binding !IsEmpty}">
+                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                      IsVisible="{Binding !IsEmpty}">
             <ItemsControl ItemsSource="{Binding Rolls}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <WrapPanel Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:RollCard">
-                      <Panel>
-
-                        <!-- 新建卷 tile: same footprint as a roll card so the wall stays a grid,
-                             and it leads the row it is in. One click, not two — it is a button. -->
-                        <Border Classes="tile newTile" IsVisible="{Binding IsNewTile}" Margin="5" Width="{Binding $parent[views:LibraryView].RollCardWidth}" Height="240"
-                                BorderThickness="1" CornerRadius="10" Padding="10"
-                                Cursor="Hand" Tapped="OnNewTileTapped">
-                            <StackPanel Spacing="9">
-                                <!-- Empty, not filled: this cell is a slot waiting for a roll, and
-                                     drawing it as a filled frame with a big ＋ made it compete with
-                                     the photographs beside it for the eye. -->
-                                <Border Height="150" CornerRadius="8" Background="{DynamicResource GrooveBrush}">
-                                    <Border Width="44" Height="44" CornerRadius="22" Background="{DynamicResource ElevatedBrush}"
-                                            HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <ctl:Icon Data="{StaticResource IcoPlus}" Foreground="{DynamicResource TextDimBrush}"
-                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    </Border>
-                                </Border>
-                                <StackPanel Spacing="2">
-                                    <TextBlock Text="{i18n:T '新建卷…'}" FontSize="{DynamicResource FontMd}" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextBrush}" />
-                                    <TextBlock Text="{i18n:T '选择一张或多张负片（多选 = 整卷）'}" FontSize="{DynamicResource FontXs}"
-                                               TextTrimming="CharacterEllipsis"
-                                               Foreground="{DynamicResource TextMuteBrush}" />
-                                    <TextBlock Text=" " FontSize="{DynamicResource FontXs}" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Name="Card" Classes="tile" Classes.selected="{Binding IsSelected}"
-                                Margin="5" Width="{Binding $parent[views:LibraryView].RollCardWidth}" Height="240" Cursor="Hand"
-                                IsVisible="{Binding !IsNewTile}"
-                                BorderThickness="1" CornerRadius="10" Padding="10"
-                                DoubleTapped="OnCardDoubleTapped"
-                                PointerPressed="OnCardPressed">
+                        <Border Name="Card" Background="Transparent" Margin="7,5" Cursor="Hand"
+                                HorizontalAlignment="Stretch" Padding="5"
+                                DoubleTapped="OnCardDoubleTapped" PointerPressed="OnCardPressed">
                             <Border.ContextMenu>
                                 <ContextMenu>
                                     <MenuItem Header="{i18n:T '打开这一卷'}" Click="OnOpenClick" />
                                     <MenuItem Header="{i18n:T '重命名…'}" Click="OnRenameClick" />
-                                    <MenuItem Header="{i18n:T '卷信息…'}" Click="OnInfoClick"
+                                    <MenuItem Header="{i18n:T '编辑暗盒…'}" Click="OnInfoClick"
                                               ToolTip.Tip="{i18n:T '相机 / 胶卷 / 卷号 / 冲洗 …，会烧在印样标识条上'}" />
-                                    <MenuItem Header="{i18n:T '保存封面印样副本…'}" Click="OnExportSheetClick"
+                                    <MenuItem Header="{i18n:T '导出整卷缩略图…'}" Click="OnExportSheetClick"
                                               ToolTip.Tip="{i18n:T '另存这一卷的印样封面（不需要重新解码整卷）'}" />
                                     <MenuItem Header="{i18n:T '重新定位工程…'}" Click="OnRelocateClick"
                                               ToolTip.Tip="{i18n:T '工程文件被移动过时，指向它的新位置'}" />
@@ -189,38 +126,25 @@
                                 </ContextMenu>
                             </Border.ContextMenu>
 
-                            <StackPanel Spacing="9">
-                                <!-- The cover sits on the DARKEST surface in the window, not on a
-                                     panel grey: a contact sheet is a print, and the darker the
-                                     mount the less the chrome argues with what is on it. -->
-                                <Border Height="150" Background="{DynamicResource GrooveBrush}"
-                                        CornerRadius="8" ClipToBounds="True">
-                                    <Panel>
-                                        <TextBlock Text="{i18n:T '（暂无印样）'}" FontSize="{DynamicResource FontXs}"
-                                                   IsVisible="{Binding HasNoCover}"
+                            <StackPanel Spacing="5">
+                                <Panel>
+                                    <Border Height="{Binding $parent[views:LibraryView].RollPreviewHeight}"
+                                            IsVisible="{Binding HasNoCover}">
+                                        <TextBlock Text="{i18n:T '（暂无预览）'}" FontSize="{DynamicResource FontXs}"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Foreground="{DynamicResource TextMuteBrush}" />
-                                        <Image Source="{Binding Cover}" Stretch="Uniform" />
-                                    </Panel>
-                                </Border>
+                                    </Border>
+                                    <Image Source="{Binding Cover}" Stretch="Uniform" />
+                                </Panel>
 
-                                <StackPanel Spacing="2">
-                                    <TextBlock Text="{Binding Title}" FontSize="{DynamicResource FontMd}" FontWeight="SemiBold"
-                                               TextTrimming="CharacterEllipsis"
-                                               Foreground="{DynamicResource TextBrush}" />
-                                    <TextBlock Text="{Binding Subtitle}" FontSize="{DynamicResource FontXs}"
-                                               TextTrimming="CharacterEllipsis"
-                                               IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                               Foreground="{DynamicResource TextDimBrush}" />
-                                    <!-- Frame count and timestamp are measurements, so they are set
-                                         like the other readouts in the app rather than as prose. -->
-                                    <TextBlock Text="{Binding Detail}" Classes="readout"
+                                <Grid ColumnDefinitions="*,Auto" Margin="5,0,5,1">
+                                    <TextBlock Text="{Binding Title}" FontSize="{DynamicResource FontSm}" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextBrush}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Detail}" Classes="readout" Margin="12,0,0,0"
                                                Foreground="{DynamicResource TextMuteBrush}" />
-                                </StackPanel>
+                                </Grid>
                             </StackPanel>
                         </Border>
-
-                      </Panel>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>

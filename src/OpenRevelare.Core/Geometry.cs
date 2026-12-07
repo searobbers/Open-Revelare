@@ -71,15 +71,13 @@ public static class Geometry
     }
 
     /// <summary>Crop to a normalised rect (x,y,w,h) in [0,1], origin top-left.</summary>
-    public static ImageBuffer ApplyCrop(ImageBuffer img, (double X, double Y, double W, double H) rect)
+    public static ImageBuffer ApplyCrop(ImageBuffer img, (double X, double Y, double W, double H) rect,
+        bool flipH = false, bool flipV = false)
     {
-        int w = img.Width, h = img.Height;
-        int x0 = Math.Max(0, (int)Math.Round(rect.X * w));
-        int y0 = Math.Max(0, (int)Math.Round(rect.Y * h));
-        int x1 = Math.Min(w, (int)Math.Round((rect.X + rect.W) * w));
-        int y1 = Math.Min(h, (int)Math.Round((rect.Y + rect.H) * h));
+        int w = img.Width;
+        var (x0, y0, x1, y1) = CropPixelBounds(w, img.Height, rect, flipH, flipV);
         if (x1 <= x0 || y1 <= y0)
-            throw new ArgumentException($"crop rect {rect} yields empty region for {w}×{h}");
+            throw new ArgumentException($"crop rect {rect} yields empty region for {w}×{img.Height}");
 
         int cw = x1 - x0, ch = y1 - y0;
         var outImg = new ImageBuffer(cw, ch);
@@ -87,6 +85,20 @@ public static class Geometry
         for (int y = 0; y < ch; y++)
             Array.Copy(src, ((y0 + y) * w + x0) * 3, dst, y * cw * 3, cw * 3);
         return outImg.InheritSourceFrom(img);
+    }
+
+    public static (int X0, int Y0, int X1, int Y1) CropPixelBounds(int width, int height,
+        (double X, double Y, double W, double H) rect, bool flipH, bool flipV)
+    {
+        // Round in the unmirrored axis so reflecting a half-pixel edge keeps the same pixels.
+        static int Edge(double fraction, int extent, bool flip)
+        {
+            double position = Math.Clamp(flip ? 1 - fraction : fraction, 0, 1) * extent;
+            int pixel = (int)Math.Round(Math.Round(position, 9));
+            return flip ? extent - pixel : pixel;
+        }
+        return (Edge(rect.X, width, flipH), Edge(rect.Y, height, flipV),
+            Edge(rect.X + rect.W, width, flipH), Edge(rect.Y + rect.H, height, flipV));
     }
 
     /// <summary>Rotate clockwise by <paramref name="degrees"/>, same shape, white-filled corners.</summary>

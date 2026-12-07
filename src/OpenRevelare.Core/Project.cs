@@ -56,6 +56,10 @@ public static class Project
         public string? LccPath;
         // Availability is transient; a missing reference must not erase the saved choice.
         public bool? LccEnabled;
+        /// <summary>Shared sample rectangle relative to each frame's composed picture.</summary>
+        public (double X, double Y, double W, double H)? CalibrationRegion;
+        /// <summary>Scale already applied to the auto-detected area. Null for a manual area.</summary>
+        public int? AutoCalibrationRegionPercent;
         /// <summary>Structured, roll-wide provenance for the exact automatic endpoints stored in
         /// the frames. Optional so old/Python projects remain valid and unknown keys stay benign.</summary>
         public FilmBaseEstimate? BaseCalibration;
@@ -68,7 +72,14 @@ public static class Project
         /// offers a fixed list, because the list is a convenience and a roll shot on something
         /// the list does not name is still a roll.</summary>
         public string Format = "";
+        public RollCanister? Canister;
     }
+
+    public sealed record RollCanister(string Color = "#C87B35", string Style = "black",
+        string FilmType = "", bool UseImage = false, string? LabelImage = null,
+        double? ConnectionX = null, double? ConnectionY = null,
+        double? ConnectionTop = null, double? ConnectionBottom = null,
+        string? LibraryId = null, bool UseLibraryImage = false);
 
     public sealed class Frame
     {
@@ -356,6 +367,10 @@ public static class Project
         if (rm.CaptureWorkflow is not null)
             d["capture_workflow"] = JsonSerializer.SerializeToNode(rm.CaptureWorkflow);
         if (rm.LccEnabled is { } enabled) d["lcc_enabled"] = enabled;
+        if (rm.CalibrationRegion is { } region)
+            d["calibration_region"] = new JsonArray(region.X, region.Y, region.W, region.H);
+        if (rm.AutoCalibrationRegionPercent is { } percent)
+            d["auto_calibration_region_percent"] = percent;
         if (SerCalibrationDiagnostics(rm) is { } diagnostics)
             d["calibration_diagnostics"] = diagnostics;
         // Only emit non-empty annotation fields (tidy file; absent → "" on load).
@@ -364,6 +379,7 @@ public static class Project
         Add("roll_number", rm.RollNumber); Add("dev_lab", rm.DevLab); Add("dev_process", rm.DevProcess);
         Add("dev_date", rm.DevDate); Add("location", rm.Location); Add("roll_note", rm.RollNote);
         Add("format", rm.Format);
+        if (rm.Canister is { } canister) d["canister"] = JsonSerializer.SerializeToNode(canister);
         return d;
     }
 
@@ -386,11 +402,14 @@ public static class Project
             CalRgbPaths = rgb,
             LccPath = d["lcc_path"]?.GetValue<string>(),
             LccEnabled = d["lcc_enabled"]?.GetValue<bool>(),
+            CalibrationRegion = DesRect(d["calibration_region"]),
+            AutoCalibrationRegionPercent = d["auto_calibration_region_percent"]?.GetValue<int>(),
             CameraBody = Str(d, "camera_body", ""), FilmStock = Str(d, "film_stock", ""),
             FilmIso = Str(d, "film_iso", ""), RollNumber = Str(d, "roll_number", ""),
             DevLab = Str(d, "dev_lab", ""), DevProcess = Str(d, "dev_process", ""),
             DevDate = Str(d, "dev_date", ""), Location = Str(d, "location", ""),
             RollNote = Str(d, "roll_note", ""), Format = Str(d, "format", ""),
+            Canister = d["canister"]?.Deserialize<RollCanister>(),
         };
         DesCalibrationDiagnostics(d["calibration_diagnostics"] as JsonObject, result);
         result.CaptureWorkflow?.Validate();
@@ -470,6 +489,9 @@ public static class Project
         }
     }
 
+    // The saved split origin uses the same named crop tuple as FrameParams.
+    private static readonly JsonSerializerOptions ManualSplitJson = new() { IncludeFields = true };
+
     // ── frame ───────────────────────────────────────────────────────────────────
     private static JsonObject SerFrame(Frame e)
     {
@@ -485,6 +507,7 @@ public static class Project
             // ── 反相的六个自由度，就这两行 ──────────────────────────────────────
             ["d_min_per_channel"] = Arr(p.DMinPerChannel),
             ["d_max_per_channel"] = Arr(p.DMaxPerChannel),
+            ["density_sync_locked"] = p.DensitySyncLocked,
             // ── 以下为兼容键，全部写成中性值 ────────────────────────────────────
             // 旧版本（及 Python 读端）仍会解析它们。写中性值而非真实值，是因为那些版本会把
             // 它们叠加到端点之上——写非中性就等于让旧版把同一个校正应用两遍。
@@ -558,9 +581,12 @@ public static class Project
             ["auto_crop_review"] = p.AutoCropReviewReason,
             ["auto_crop_recovery"] = p.AutoCropRecovery is null ? null : JsonSerializer.SerializeToNode(p.AutoCropRecovery),
             ["crop_rect"] = p.CropRect is { } c ? new JsonArray(c.X, c.Y, c.W, c.H) : null,
+            ["calibration_region"] = p.CalibrationRegion is { } region ? new JsonArray(region.X, region.Y, region.W, region.H) : null,
             // The frame's cell of a split strip, which its crop overwrites and so cannot imply.
             // Reopening a roll has to restore it or a broadcast crop would collapse the copies.
             ["split_cell"] = p.SplitCell is { } sc ? new JsonArray(sc.X, sc.Y, sc.W, sc.H) : null,
+            ["manual_split"] = p.ManualSplit is { } split ? JsonSerializer.SerializeToNode(split, ManualSplitJson) : null,
+            ["manual_split_parent"] = p.ManualSplitParentId?.ToString(),
             ["split_rects"] = null,                          // legacy Python key; unused here
             ["rotation"] = p.Rotation,
             ["quarter_turns"] = p.QuarterTurns,
@@ -588,6 +614,7 @@ public static class Project
             // 两端，按文件写入时的 schema 迁移——见 MigrateHighlightEndpoint / MigrateShadowEndpoint。
             DMaxPerChannel = MigrateHighlightEndpoint(d),
             DMinPerChannel = MigrateShadowEndpoint(d),
+            DensitySyncLocked = Bool(d, "density_sync_locked", false),
             ChromaChannelScale = Vec3(d, "chroma_channel_scale", 1, 1, 1),
             // Deliberately not read back. A stored 3.05 described a chroma boost compensating for
             // a colour-space conversion the pipeline was missing; that conversion now exists
@@ -653,9 +680,13 @@ public static class Project
             AutoCropReviewReason = Str(d,"auto_crop_review",""),
             AutoCropRecovery = d["auto_crop_recovery"]?.Deserialize<AutoCropRecovery>(),
             CropRect = DesRect(d["crop_rect"]),
+            CalibrationRegion = DesRect(d["calibration_region"]),
             // Absent in projects written before the cell was recorded; those fall back to the
             // frame's crop, which for an untouched split import is exactly the cell.
             SplitCell = DesRect(d["split_cell"]),
+            ManualSplit = d["manual_split"]?.Deserialize<ManualSplitLayout>(ManualSplitJson) is { IsValid: true } split ? split : null,
+            ManualSplitParentId = Guid.TryParse(Str(d, "manual_split_parent", ""), out Guid splitId) && splitId != Guid.Empty
+                ? splitId : null,
             Rotation = Dbl(d, "rotation", 0.0),
             QuarterTurns = (int)Dbl(d, "quarter_turns", 0),
             FlipH = Bool(d, "flip_h", false),

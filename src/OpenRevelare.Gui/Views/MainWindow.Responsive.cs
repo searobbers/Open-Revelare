@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 
@@ -12,6 +13,19 @@ public partial class MainWindow
     private bool _compactFilmRail;
     private bool? _shortWorkspace;
     private bool _analysisBeforeShort = true;
+
+    private void OnNavigationToolbarPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!OperatingSystem.IsMacOS() || WindowState == WindowState.FullScreen ||
+            e.Source != NavigationToolbar || e.GetCurrentPoint(NavigationToolbar).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
+            return;
+
+        if (e.ClickCount == 2)
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        else
+            BeginMoveDrag(e);
+        e.Handled = true;
+    }
 
     private void OnCompactFilmRailClick(object? sender, RoutedEventArgs e)
     {
@@ -37,11 +51,15 @@ public partial class MainWindow
         FilmRailSplitter.IsVisible = rail;
         if (_workspaceLayout == (mode, rail)) return;
         _workspaceLayout = (mode, rail);
+        bool compactMac = mode == 0 && OperatingSystem.IsMacOS();
+        bool wrapNavigation = mode == 0 && !compactMac;
         NavigationBar.ColumnDefinitions = new ColumnDefinitions(mode == 0 ? "*,Auto" : "*,Auto,*");
-        NavigationBar.RowDefinitions = new RowDefinitions(mode == 0 ? "Auto,Auto" : "Auto");
-        Grid.SetRow(NavigationActions, mode == 0 ? 1 : 0);
-        Grid.SetColumn(NavigationActions, mode == 0 ? 0 : 2);
-        Grid.SetColumnSpan(NavigationActions, mode == 0 ? 2 : 1);
+        NavigationBar.RowDefinitions = new RowDefinitions(wrapNavigation ? "Auto,Auto" : "Auto");
+        Grid.SetColumn(WorkspaceSwitcher, compactMac ? 0 : 1);
+        WorkspaceSwitcher.Margin = compactMac ? new Thickness(76, 0, 0, 0) : default;
+        Grid.SetRow(NavigationActions, wrapNavigation ? 1 : 0);
+        Grid.SetColumn(NavigationActions, mode == 0 ? (compactMac ? 1 : 0) : 2);
+        Grid.SetColumnSpan(NavigationActions, wrapNavigation ? 2 : 1);
         WorkspaceGrid.ColumnDefinitions = new ColumnDefinitions(mode switch
         {
             2 => "140,Auto,*,Auto,410",

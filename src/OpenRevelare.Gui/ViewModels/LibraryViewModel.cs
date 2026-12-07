@@ -8,7 +8,7 @@ using OpenRevelare.Gui.Services;
 namespace OpenRevelare.Gui.ViewModels;
 
 /// <summary>
-/// One roll as the library shows it: its catalog entry, plus the cover decoded off disk.
+/// One roll as the library shows it: its catalog entry and film strip preview.
 ///
 /// A wrapper rather than properties on <see cref="Catalog.Roll"/> itself, because that type is
 /// what gets serialised — putting a Bitmap and change notification in it would drag Avalonia into
@@ -16,22 +16,14 @@ namespace OpenRevelare.Gui.ViewModels;
 /// </summary>
 public sealed partial class RollCard : ObservableObject
 {
-    /// <summary>Null on the 新建卷 tile — the one card that is a button, not a roll.</summary>
     public Catalog.Roll? Roll { get; }
-
-    /// <summary>This is the leading 「+ 新建卷」 tile. It rides in the same collection as the
-    /// rolls so it flows with them in the wrap: an entry outside the items panel would sit in its
-    /// own row and stop being the first cell.</summary>
-    public bool IsNewTile => Roll is null;
 
     public RollCard(Catalog.Roll? roll) => Roll = roll;
 
     [ObservableProperty] private Bitmap? _cover;
+    internal int CoverLoadVersion { get; set; }
 
-    [ObservableProperty] private bool _isSelected;
-
-    /// <summary>No cover on disk yet (never opened since covers existed, or evicted). The card
-    /// draws its title on a blank frame instead — a roll with no cover is still a roll.</summary>
+    /// <summary>The preview is still loading or has no usable cache.</summary>
     public bool HasNoCover => Cover is null;
 
     partial void OnCoverChanged(Bitmap? value) => OnPropertyChanged(nameof(HasNoCover));
@@ -60,9 +52,8 @@ public sealed partial class FilterOption : ObservableObject
     public string Value { get; }
     public int Count { get; }
 
-    /// <summary>Value and tally in one string: a facet whose counts are invisible makes the user
-    /// click through empty-ish filters to find out how much is behind each.</summary>
-    public string Label => $"{Value}    {Count}";
+    /// <summary>The value and tally announced for the checkbox.</summary>
+    public string Label => $"{Value}, {Count}";
 
     private readonly Action _onToggled;
 
@@ -128,11 +119,11 @@ public sealed partial class SortOption : ObservableObject
 }
 
 /// <summary>
-/// The 图库 module: every roll this install knows about, as a wall of contact sheets.
+/// The 图库 module: every roll this install knows about, as a list of film strips.
 ///
 /// Deliberately knows nothing about frames. Opening a roll hands its .ncproj to the editing view
 /// model, which is the one thing that reads pixels — the library itself never decodes a negative,
-/// it only reads one JPEG per roll. That is what keeps a 500-roll catalog scrollable.
+/// it reads the cached strip or recovers it from a previously rendered film index.
 ///
 /// Filtering is done over the in-memory catalog, not by querying anything. <see cref="Catalog"/>
 /// is already fully loaded — it exists so the roll list can be drawn without opening dozens of
@@ -142,10 +133,6 @@ public sealed partial class SortOption : ObservableObject
 /// </summary>
 public sealed partial class LibraryViewModel : ObservableObject
 {
-    /// <summary>Cover width to decode at. The card is ~260 px wide; decoding straight to that
-    /// (rather than full size then shrinking) is what makes a wall of covers cheap.</summary>
-    private const int CoverWidth = 320;
-
     /// <summary>
     /// Re-resolve the wall's text after a language switch.
     ///
@@ -176,7 +163,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         foreach (RollCard c in _all) c.RefreshText();
     }
 
-    /// <summary>What the wall currently SHOWS — the 新建 tile plus whatever survives the filter.</summary>
+    /// <summary>Rolls matching the current filter, in display order.</summary>
     public ObservableCollection<RollCard> Rolls { get; } = new();
 
     /// <summary>Every roll's card, filtered or not. Held separately so narrowing the filter is a
@@ -263,40 +250,43 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     [ObservableProperty] private RollCard? _selected;
 
-    /// <summary>Selection is a property of the card, because that is what the template can style;
-    /// the view model only keeps the two of them consistent.</summary>
-    partial void OnSelectedChanged(RollCard? oldValue, RollCard? newValue)
-    {
-        if (oldValue is not null) oldValue.IsSelected = false;
-        if (newValue is not null) newValue.IsSelected = true;
-    }
-
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(RollCountText))]
     private bool _isEmpty = true;
 
-    /// <summary>Header count. Excludes the 新建 tile, which is furniture, not a roll. Shows the
-    /// filtered count against the total when a filter is on, so a short wall is never mistaken for
-    /// a lost catalog.</summary>
+    /// <summary>Shows the filtered count against the total when a filter is active.</summary>
     public string RollCountText => IsEmpty ? Loc.T("还没有卷")
-        : HasActiveFilter ? Loc.F($"{Rolls.Count - 1} / {_all.Count} 卷")
+        : HasActiveFilter ? Loc.F($"{Rolls.Count} / {_all.Count} 卷")
         : Loc.F($"{_all.Count} 卷");
 
     /// <summary>
     /// Reload from the catalog and decode the covers. The ORDER is applied further down, in
     /// <see cref="ApplyFilter"/>, so that changing it never comes back through here.
     ///
-    /// The default is still import time, newest first — the one order in which a roll never moves,
-    /// so the wall can be navigated from memory and the roll you just made is the one next to the
-    /// 新建 tile. Last-opened, by contrast, reshuffles every time you look at an old roll; it is
-    /// offered but it is not what a wall starts as.
+    /// Import time is the default, with newer rolls at the top.
     /// </summary>
     public async Task RefreshAsync()
     {
+        List<Catalog.Roll> rolls = Catalog.Rolls.ToList();
+        // Resolve legacy entries once from the saved canister before grouping ambiguous models.
+        var legacy = rolls.Where(roll => roll.FilmStockSource is null && !roll.Missing).ToArray();
+        if (legacy.Length > 0)
+        {
+            var sources = await Task.Run(() => legacy.Select(roll => ReadSavedNotes(roll)).ToArray());
+            bool updated = false;
+            for (int i = 0; i < legacy.Length; i++)
+            {
+                if (sources[i] is not { } notes || legacy[i].FilmStockSource is not null) continue;
+                legacy[i].FilmStockSource = Catalog.FilmStockReference.From(notes.Canister);
+                updated = true;
+            }
+            if (updated) Catalog.Save();
+            rolls = Catalog.Rolls.ToList();
+        }
+
         foreach (RollCard c in _all) { c.Cover?.Dispose(); c.Cover = null; }
         _all.Clear();
 
-        List<Catalog.Roll> rolls = Catalog.Rolls.ToList();
         foreach (Catalog.Roll r in rolls) _all.Add(new RollCard(r));
         IsEmpty = rolls.Count == 0;
 
@@ -331,7 +321,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         foreach (var (key, selector) in new (string, Func<Catalog.Roll, string>)[]
                  {
                      ("画幅", r => r.Format),
-                     ("胶卷", r => r.FilmStock),
+                     ("胶卷", FilmStockLabel),
                      ("相机", r => r.CameraBody),
                      ("冲洗店", r => r.DevLab),
                      ("年份", r => Year(r.DevDate)),
@@ -356,6 +346,9 @@ public sealed partial class LibraryViewModel : ObservableObject
         _rebuilding = false;
     }
 
+    private static string FilmStockLabel(Catalog.Roll roll) =>
+        CanisterCatalog.BrandedName(roll.FilmStock, roll.FilmStockSource?.LibraryId, roll.FilmStockSource?.FilmType);
+
     /// <summary>The year a 冲洗日期 starts with, or empty when it is not dated. Kept lenient on
     /// purpose: the field is free text, so anything not beginning with four digits simply does not
     /// take part in the year facet rather than becoming a junk bucket.</summary>
@@ -374,7 +367,6 @@ public sealed partial class LibraryViewModel : ObservableObject
 
         RollCard? previous = Selected;
         Rolls.Clear();
-        Rolls.Add(new RollCard(null));   // the 新建卷 tile always leads, filter or sort aside
         RollSortKey key = SelectedSort?.Key ?? RollSortKey.ImportedAt;
         IEnumerable<RollCard> shown = _all
             .Where(Matches)
@@ -391,7 +383,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         // wall is never left pointing at a card it is no longer showing.
         Selected = previous is not null && Rolls.Contains(previous)
             ? previous
-            : Rolls.Skip(1).FirstOrDefault();
+            : Rolls.FirstOrDefault();
     }
 
     private bool Matches(RollCard card)
@@ -412,7 +404,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         // sensible facet but is exactly the sort of thing someone types into a search box.
         return new[]
             {
-                roll.Title, roll.RollNumber, roll.FilmStock, roll.CameraBody,
+                roll.Title, roll.RollNumber, roll.FilmStock, FilmStockLabel(roll), roll.CameraBody,
                 roll.FilmIso, roll.DevLab, roll.DevProcess, roll.Location, roll.DevDate,
                 roll.Format,
             }
@@ -430,24 +422,69 @@ public sealed partial class LibraryViewModel : ObservableObject
         ApplyFilter();
     }
 
-    /// <summary>(Re)read one card's cover off disk, decoding straight to card width.</summary>
+    internal Task RefreshCoverAsync(string rollId) => _all.FirstOrDefault(c => c.Roll?.Id == rollId) is { } card
+        ? RefreshCoverAsync(card) : Task.CompletedTask;
+
+    /// <summary>Read a strip from cache or build one using the matching full-roll index.</summary>
     public async Task RefreshCoverAsync(RollCard card)
     {
-        if (card.Roll is null) return;
-        string path = SheetStore.PathFor(card.Roll.Id);
-        if (!File.Exists(path)) return;
+        if (card.Roll is not { } roll || !_all.Contains(card)) return;
+        int version = ++card.CoverLoadVersion;
         try
         {
-            Bitmap bmp = await Task.Run(() =>
+            Bitmap? bmp = await LoadPreviewAsync(SheetStore.PreviewPathFor(roll.Id));
+            if (bmp is null)
             {
-                using FileStream fs = File.OpenRead(path);
-                return Bitmap.DecodeToWidth(fs, CoverWidth);
-            });
-            card.Cover?.Dispose();
+                string sheetPath = SheetStore.PathFor(roll.Id);
+                if (File.Exists(sheetPath) && roll.FrameCount > 0)
+                {
+                    int frameCount = roll.FrameCount;
+                    int[] indices = FilmIndexCover.PickPreviewFrames(Enumerable.Range(0, frameCount), roll.Id);
+                    var notes = await SnapshotNotesAsync(roll);
+                    var frames = await Task.Run(() => FilmIndexCover.ReadCachedFrames(sheetPath, notes.Format, frameCount, indices));
+                    if (version != card.CoverLoadVersion || !_all.Contains(card)) return;
+                    if (frames is not null)
+                        bmp = FilmIndexCover.ComposePreview(frames, indices, notes, roll.Id, frameCount, SheetStore.PreviewWidth);
+                }
+                bmp ??= await LoadPreviewAsync(SheetStore.PreviousPreviewPathFor(roll.Id));
+            }
+            if (bmp is null) return;
+            if (version != card.CoverLoadVersion || !_all.Contains(card)) { bmp.Dispose(); return; }
+            Bitmap? previous = card.Cover;
             card.Cover = bmp;
+            previous?.Dispose();
         }
         catch { /* unreadable cover → card keeps its blank frame */ }
     }
+
+    private static Task<Bitmap?> LoadPreviewAsync(string path) => !File.Exists(path) ? Task.FromResult<Bitmap?>(null)
+        : Task.Run<Bitmap?>(() =>
+        {
+            try { return new Bitmap(path); }
+            catch { return null; }
+        });
+
+    internal async Task ExportFilmIndexAsync(Catalog.Roll roll, string target)
+    {
+        string source = SheetStore.PathFor(roll.Id);
+        int frameCount = roll.FrameCount;
+        RollNotes notes = await SnapshotNotesAsync(roll);
+        var frames = await Task.Run(() => FilmIndexCover.ReadCachedFrames(
+            source, notes.Format, frameCount, Enumerable.Range(0, frameCount).ToArray()));
+        if (frames is null)
+            throw new InvalidDataException(Loc.T("这一卷还没有生成过印样封面。打开它一次，封面会自动生成。"));
+
+        using var composed = FilmIndexCover.Compose(frames, notes, roll.Id, SheetStore.MaxLong, exporting: true);
+        ImageBuffer sheet = SheetComposer.ToBuffer(composed);
+        await Task.Run(() => JpegIO.ExportJpeg(sheet, target, quality: 92));
+    }
+
+    private Task<RollNotes> SnapshotNotesAsync(Catalog.Roll roll) => LiveNotesFor?.Invoke(roll.Id) is { } live
+        ? Task.FromResult(live.Clone())
+        : Task.Run(() => ReadSavedNotes(roll) ?? new RollNotes
+        {
+            Format = roll.Format, FilmStock = roll.FilmStock, DevProcess = roll.DevProcess, DevDate = roll.DevDate,
+        });
 
     /// <summary>
     /// Hands back the LIVE notes object when the given roll is the one currently open for editing.
@@ -462,6 +499,11 @@ public sealed partial class LibraryViewModel : ObservableObject
     {
         if (card.Roll is not { } roll) return null;
         if (LiveNotesFor?.Invoke(roll.Id) is { } live) return live;
+        return ReadSavedNotes(roll);
+    }
+
+    private static RollNotes? ReadSavedNotes(Catalog.Roll roll)
+    {
         try
         {
             Project.RollMeta m = Project.Load(roll.ProjectPath).Meta;
@@ -470,7 +512,7 @@ public sealed partial class LibraryViewModel : ObservableObject
                 CameraBody = m.CameraBody, FilmStock = m.FilmStock, FilmIso = m.FilmIso,
                 RollNumber = m.RollNumber, DevLab = m.DevLab, DevProcess = m.DevProcess,
                 DevDate = m.DevDate, Location = m.Location, RollNote = m.RollNote,
-                Format = m.Format,
+                Format = m.Format, Canister = m.Canister,
             };
         }
         catch { return null; }
@@ -491,6 +533,7 @@ public sealed partial class LibraryViewModel : ObservableObject
                 live.DevLab = edited.DevLab; live.DevProcess = edited.DevProcess;
                 live.DevDate = edited.DevDate; live.Location = edited.Location;
                 live.RollNote = edited.RollNote; live.Format = edited.Format;
+                live.Canister = edited.Canister;
             }
             else
             {
@@ -500,17 +543,18 @@ public sealed partial class LibraryViewModel : ObservableObject
                 d.Meta.DevLab = edited.DevLab; d.Meta.DevProcess = edited.DevProcess;
                 d.Meta.DevDate = edited.DevDate; d.Meta.Location = edited.Location;
                 d.Meta.RollNote = edited.RollNote; d.Meta.Format = edited.Format;
+                d.Meta.Canister = edited.Canister;
                 Project.Save(roll.ProjectPath, d);
-                // The cover still carries the OLD info bar; it is redrawn when this roll is next
-                // opened. Re-rendering it here would mean decoding the whole roll from the wall.
             }
 
             roll.CameraBody = edited.CameraBody; roll.FilmStock = edited.FilmStock;
+            roll.FilmStockSource = Catalog.FilmStockReference.From(edited.Canister);
             roll.RollNumber = edited.RollNumber; roll.DevDate = edited.DevDate;
             roll.FilmIso = edited.FilmIso; roll.DevLab = edited.DevLab;
             roll.DevProcess = edited.DevProcess; roll.Location = edited.Location;
             roll.Format = edited.Format;
             Catalog.Upsert(roll);
+            SheetStore.DeletePreview(roll.Id);
             card.RefreshText();
             // Editing 卷信息 changes what the sidebar can offer, so the facets are recounted here —
             // otherwise a film stock just typed does not exist as a filter until the library is
@@ -552,8 +596,12 @@ public sealed partial class LibraryViewModel : ObservableObject
         }
         SheetStore.Delete(roll.Id);
         Catalog.Remove(roll.Id);
-        card.Cover?.Dispose();
-        Rolls.Remove(card);
-        IsEmpty = Rolls.Count <= 1;   // the 新建 tile does not count as content
+        _all.Remove(card);
+        Bitmap? cover = card.Cover;
+        card.Cover = null;
+        cover?.Dispose();
+        IsEmpty = _all.Count == 0;
+        RebuildFacets(_all.Select(c => c.Roll).OfType<Catalog.Roll>().ToList());
+        ApplyFilter();
     }
 }

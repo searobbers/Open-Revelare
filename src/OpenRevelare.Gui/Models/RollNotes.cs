@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using OpenRevelare.Core;
 
 namespace OpenRevelare.Gui.Models;
 
@@ -20,12 +21,13 @@ public sealed partial class RollNotes : ObservableObject
     [ObservableProperty] private string _location = "";
     [ObservableProperty] private string _rollNote = "";
     [ObservableProperty] private string _format = "";
+    [ObservableProperty] private Project.RollCanister? _canister;
 
     public RollNotes Clone() => new()
     {
         CameraBody = CameraBody, FilmStock = FilmStock, FilmIso = FilmIso,
         RollNumber = RollNumber, DevLab = DevLab, DevProcess = DevProcess,
-        DevDate = DevDate, Location = Location, RollNote = RollNote, Format = Format,
+        DevDate = DevDate, Location = Location, RollNote = RollNote, Format = Format, Canister = Canister,
     };
 
     /// <summary>
@@ -37,6 +39,6 @@ public sealed partial class RollNotes : ObservableObject
     {
         CameraBody = ""; FilmStock = ""; FilmIso = ""; RollNumber = "";
         DevLab = ""; DevProcess = ""; DevDate = ""; Location = ""; RollNote = "";
-        Format = "";
+        Format = ""; Canister = null;
     }
 }

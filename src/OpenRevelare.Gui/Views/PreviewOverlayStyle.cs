@@ -34,6 +34,7 @@ public static class PreviewOverlayStyle
 
     /// <summary>Marquee interior. The same grey at low alpha, so the fill cannot drift off it.</summary>
     public static readonly Color MarqueeFill = Color.Parse("#22E6E9EC");
+    public static readonly Color CalibrationRegion = Color.Parse("#FF9A2D");
 
     /// <summary>Rule-of-thirds guides inside the crop frame.</summary>
     public static readonly Color Guide = Color.Parse("#66E6E9EC");
@@ -70,10 +71,12 @@ public static class PreviewOverlayStyle
     /// type remarks.
     /// </summary>
     public static readonly AvaloniaList<double> MarqueeDash = new() { 4d, 2d };
+    public static readonly AvaloniaList<double> CalibrationRegionDash = new() { 4d, 3d };
 
     public static readonly IBrush CropDimBrush = new SolidColorBrush(CropDim);
     public static readonly IBrush MarqueeBrush = new SolidColorBrush(Marquee);
     public static readonly IBrush MarqueeFillBrush = new SolidColorBrush(MarqueeFill);
+    public static readonly IBrush CalibrationRegionBrush = new SolidColorBrush(CalibrationRegion);
     public static readonly IBrush GuideBrush = new SolidColorBrush(Guide);
     public static readonly IBrush StraightenBrush = new SolidColorBrush(Straighten);
     public static readonly IBrush DustBrushBrush = new SolidColorBrush(DustBrush);

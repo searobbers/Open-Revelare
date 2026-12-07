@@ -2,6 +2,7 @@ using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Interop;
+using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
 using OpenRevelare.Presentation;
 
@@ -26,11 +27,14 @@ public partial class MainViewModel
     internal DustReviewProjection.GeometryKey? CurrentDustReviewGeometry()
     {
         if (_previewLinear is not { } source) return null;
-        FrameParams p = ForPreview(BuildParams());
-        return new(source.Width, source.Height, _previewMargin, p.EmbeddedLens,
+        return DustGeometry(source, _previewMargin, ForPreview(BuildParams()));
+    }
+
+    private static DustReviewProjection.GeometryKey DustGeometry(ImageBuffer source,
+        (double X, double Y, double W, double H)? margin, FrameParams p)
+        => new(source.Width, source.Height, margin, p.EmbeddedLens,
             p.LensfunEnabled ? p.Lensfun : null, p.DistortionK1, p.QuarterTurns,
             p.FlipH, p.FlipV, p.Rotation, p.CropRect);
-    }
 
     internal void ShowDustReviewOverlay(DustReviewProjection? projection, DustMask? mask)
     {
@@ -88,13 +92,21 @@ public partial class MainViewModel
         return preview;
     }
 
-    internal async Task<PureNegInput> WritePureNegInputAsync(string destination, CancellationToken ct)
+    internal void CapturePureNegRollEdits() => CommitLiveParams(CurrentFrame);
+
+    internal Func<string, CancellationToken, Task<(PureNegInput Input, DustReviewProjection.GeometryKey Geometry)>>
+        PreparePureNegInput(RollFrame frame, bool autoApply)
     {
-        if (CurrentFrame is not { } frame || !HasImage || !CanExportProject())
+        if (!_paramsLoaded || !HasImage || !CanExportProject())
             throw new InvalidOperationException(Loc.T("当前照片无法分析。"));
         string source = frame.Path;
-        var split = !RawDecode.IsRawExtension(source) ? SplitCropOf(frame) : null;
-        var parameters = BuildParams();
+        var stamp = SourceStamp.Capture(source);
+        var margin = SplitCropOf(frame);
+        var split = !RawDecode.IsRawExtension(source) ? margin : null;
+        var parameters = autoApply ? frame.Params.Clone() : BuildParams();
+        var geometry = autoApply ? (DustReviewProjection.GeometryKey?)null : CurrentDustReviewGeometry()
+            ?? throw new InvalidOperationException(Loc.T("当前照片无法分析。"));
+        var previewParameters = autoApply ? ForRegion(parameters.Clone(), frame, margin) : null;
         // Analyze an SDR positive on the original pixel grid. Preserve its grade while
         // leaving all spatial edits for the main pipeline after the mask has been applied.
         parameters.EmbeddedLens = null;
@@ -107,15 +119,33 @@ public partial class MainViewModel
         parameters.DustEnabled = false;
         var version = _colorPipelineVersion;
         var assumption = _tiffInputAssumption;
+        return async (destination, ct) =>
+        {
+            var previewGeometry = geometry;
+            if (!previewGeometry.HasValue)
+            {
+                var decoded = await PreviewAsync(source, margin, version, assumption).WaitAsync(ct);
+                stamp.RequireCurrent();
+                previewGeometry = DustGeometry(decoded.Preview, margin, previewParameters!);
+            }
+            var input = await WritePureNegInputAsync(destination, stamp, split, parameters, version, assumption, !autoApply, ct);
+            return (input, previewGeometry.Value);
+        };
+    }
+
+    private async Task<PureNegInput> WritePureNegInputAsync(string destination, SourceStamp stamp,
+        (double X, double Y, double W, double H)? split, FrameParams parameters, ColorPipelineVersion version,
+        TiffInputAssumption assumption, bool includeThumbnail, CancellationToken ct)
+    {
         try
         {
             return await Task.Run(() =>
             {
                 ct.ThrowIfCancellationRequested();
-                var stamp = SourceStamp.Capture(source);
+                stamp.RequireCurrent();
                 var bounds = split ?? (X: 0d, Y: 0d, W: 1d, H: 1d);
                 WorkingFrame working = RenderTrace.Measure("dust.decode",
-                    () => LoadFullWorking(source, version, assumption, split));
+                    () => LoadFullWorking(stamp.Path, version, assumption, split));
                 ct.ThrowIfCancellationRequested();
                 stamp.RequireCurrent();
                 CalibrationSources.RequireCurrent(parameters);
@@ -135,6 +165,7 @@ public partial class MainViewModel
                     lock (_fullSlotGate)
                         if (ReferenceEquals(_fullSlot?.Working, working)) _fullSlot = null;
                 }
+                if (!includeThumbnail) return new(stamp, rendered.Pixels.Width, rendered.Pixels.Height, bounds);
                 // Show the entire detector snapshot in the privacy picker, including areas
                 // outside the current crop. Reusing the film-strip thumbnail could hide them.
                 using var thumbnail = BuildFallbackBitmap(rendered.WithPixels(Resample.Box(rendered.Pixels, 240)));
@@ -162,5 +193,31 @@ public partial class MainViewModel
         MarkEdit();
         DustChanged(render: true);
         StatusText = HasAutomaticDust ? Loc.T("已应用自动除尘结果") : Loc.T("已清除自动除尘结果");
+    }
+
+    internal void ApplyPureNegRollMask(RollFrame frame, PureNegInput input, DustMask mask, DustMask? previousMask)
+    {
+        input.Stamp.RequireCurrent();
+        bool current = ReferenceEquals(CurrentFrame, frame) && _paramsLoaded;
+        if (!ReferenceEquals(previousMask, current ? _automaticDustMask : frame.Params.AutomaticDustMask))
+            throw new InvalidOperationException(Loc.T("检测期间本帧的除尘蒙版已更改。"));
+        if (mask.PixelCount == 0) return;
+        if (current)
+        {
+            _automaticDustMask = mask;
+            DustEnabled = true;
+            CommitLiveParams(frame);
+            DustChanged(render: true);
+        }
+        else
+        {
+            var parameters = frame.Params.Clone();
+            parameters.AutomaticDustMask = mask;
+            parameters.DustEnabled = true;
+            frame.Params = parameters;
+        }
+        MarkEdit();
+        SetThumbnail(frame, null);
+        RestartThumbnails();
     }
 }

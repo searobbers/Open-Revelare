@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.Platform.Storage;
 using OpenRevelare.Core;
+using OpenRevelare.Gui.Models;
 using OpenRevelare.Gui.Services;
 using OpenRevelare.Gui.ViewModels;
 
@@ -88,13 +89,28 @@ public partial class MainWindow
     private bool _exportingDustTraining;
     private bool _installingPureNeg;
     private CancellationTokenSource? _dustReviewOperation;
+    private readonly Dictionary<RollFrame, PureNegJob> _pureNegJobs = [];
+    private readonly Dictionary<RollFrame, DustReviewDraft> _pendingPureNegReviews = [];
+    private readonly SemaphoreSlim _pureNegQueue = new(1);
+    private RollFrame? _requestedDustFrame;
+    private sealed class PureNegJob(double previousProgress)
+    {
+        public CancellationTokenSource Cancellation { get; } = new();
+        public Task Completion { get; set; } = Task.CompletedTask;
+        public double PreviousProgress { get; } = previousProgress;
+        public bool Succeeded { get; set; }
+        public string? Failure { get; set; }
+        public string Status { get; set; } = Loc.T("正在渲染全分辨率照片");
+    }
     private DustView _dustView = DustView.After;
     private IPointer? _dustComparisonPointer;
     private bool _dustComparisonKeyDown, _dustComparisonButtonKeyDown;
     private Key? _dustComparisonReleaseKey;
     private bool IsDustComparing => _dustComparisonPointer is not null ||
         _dustComparisonKeyDown || _dustComparisonButtonKeyDown;
-    private bool HasDustReview => _dustReviewOperation is not null || _dustReviewDraft is not null;
+    private PureNegJob? CurrentPureNegJob => Vm?.CurrentFrame is { } frame && _pureNegJobs.TryGetValue(frame, out var job) ? job : null;
+    private bool HasDustReview => _dustReviewOperation is not null || _dustReviewDraft is not null
+        || DustToolbar.IsVisible && CurrentPureNegJob is not null;
 
     private void InitializeDustToolbar()
     {
@@ -103,6 +119,8 @@ public partial class MainWindow
         {
             _dustTrainingClosed = true;
             ResetDustReview(refresh: false);
+            foreach (var draft in _pendingPureNegReviews.Values) ReleaseDustDraft(draft);
+            _pendingPureNegReviews.Clear();
             ClearDustTrainingSamples();
             PureNegModelSession.Shutdown();
         };
@@ -155,10 +173,17 @@ public partial class MainWindow
     private void OnDustToolClick(object? sender, RoutedEventArgs e)
     {
         if (DustToolBtn.IsChecked != true) { CloseDustToolbar(); return; }
-        if (Vm?.HasImage != true) { DustToolBtn.IsChecked = false; return; }
+        if (Vm is not { HasImage: true, IsBusy: false }) { DustToolBtn.IsChecked = false; return; }
+        OpenDustToolbar();
+    }
+
+    private void OpenDustToolbar()
+    {
         if (_mode != SampleMode.None) ExitMode();
         EnterDustPositiveView();
+        DustToolBtn.IsChecked = true;
         DustToolbar.IsVisible = true;
+        TryOpenPendingPureNegReview();
         UpdateDustReviewDisplay();
     }
 
@@ -171,6 +196,11 @@ public partial class MainWindow
     {
         if (!DustToolbar.IsVisible) return;
         if (IsDustMode) ExitMode();
+        if (_dustReviewDraft is { Detected: true, Sample.FrameKey: RollFrame frame } draft)
+        {
+            StorePureNegReview(frame, draft);
+            _dustReviewDraft = null;
+        }
         ResetDustReview();
         DustOptionsBtn.Flyout?.Hide();
         DustRadiusButton.Flyout?.Hide();
@@ -187,6 +217,8 @@ public partial class MainWindow
         var operation = _dustReviewOperation;
         _dustReviewOperation = null;
         operation?.Cancel();
+        if (_dustReviewDraft is { Detected: true, Sample.FrameKey: RollFrame frame })
+            frame.PureNegProgress = frame.Params.AutomaticDustMask is not null ? 100 : -1;
         ReleaseDustDraft(_dustReviewDraft);
         _dustReviewDraft = null;
         _dustView = DustView.After;
@@ -201,12 +233,22 @@ public partial class MainWindow
         UpdateDustToolbar();
     }
 
+    private void CancelCurrentDustReview()
+    {
+        if (CurrentPureNegJob is { } job)
+        {
+            job.Cancellation.Cancel();
+            return;
+        }
+        ResetDustReview();
+    }
+
     private void UpdateDustToolbar()
     {
         InfraredDustButton.IsEnabled = !HasDustReview &&
             Vm is { HasImage: true, IsBusy: false, HasLongTask: false } && CurrentHasSupportedInfrared();
         bool reviewing = _dustReviewDraft is not null;
-        bool idle = _dustReviewOperation is null;
+        bool idle = _dustReviewOperation is null && CurrentPureNegJob is null;
         bool installed = PureNegComponent.IsInstalled;
         bool open = DustToolbar.IsVisible;
         UpdateNoticeStripPlacement();
@@ -225,8 +267,10 @@ public partial class MainWindow
             : "先运行 PURE Neg 检测并检查修复结果，即可选择训练样本。"));
         DustDetectionOptions.IsEnabled = idle && PureNegComponent.IsSupported;
         DustClearActions.IsVisible = !reviewing;
+        DustClearActions.IsEnabled = idle;
         DustDetectEntry.IsEnabled = idle && !_installingPureNeg && Vm?.HasLongTask != true && Vm?.IsBusy != true && PureNegComponent.IsSupported;
         DustDetectBtn.IsEnabled = installed;
+        PureNegSyncButton.IsEnabled = installed && _pureNegJobs.Count == 0 && Vm?.Frames.Count > 1;
         PureNegDownloadButton.IsVisible = !installed;
         ToolTip.SetTip(DustDetectBtn, !PureNegComponent.IsSupported
             ? Loc.T("当前平台没有可用的自动除尘组件。")
@@ -284,10 +328,17 @@ public partial class MainWindow
         }
     }
 
-    private async void OnPureNegReviewClick(object? sender, RoutedEventArgs e)
+    private void OnPureNegReviewClick(object? sender, RoutedEventArgs e)
+        => QueuePureNeg(wholeRoll: false);
+
+    private void OnPureNegSyncClick(object? sender, RoutedEventArgs e)
+        => QueuePureNeg(wholeRoll: true);
+
+    private async void QueuePureNeg(bool wholeRoll)
     {
         if (_dustReviewOperation is not null || !PureNegComponent.IsSupported || !PureNegComponent.IsInstalled ||
-            Vm is not { CurrentFrame: { } frame, HasLongTask: false, IsBusy: false } vm) return;
+            Vm is not { CurrentFrame: { } frame, HasLongTask: false, IsBusy: false } vm || _pureNegJobs.ContainsKey(frame)) return;
+        if (wholeRoll && (_pureNegJobs.Count != 0 || vm.Frames.Count < 2)) return;
         string[] categories = new[] {
             DetectDustKind.IsChecked == true ? "dust" : "",
             DetectFiberKind.IsChecked == true ? "fibers" : "",
@@ -299,21 +350,63 @@ public partial class MainWindow
             UpdateDustToolbar();
             return;
         }
-        string polarity = PureNegComponent.PolarityForFilm(DustPolarity.SelectedIndex, vm.IsPositiveFilm);
+        int polarityIndex = DustPolarity.SelectedIndex;
         string sensitivity = DustSensitivity.Value.ToString(CultureInfo.InvariantCulture);
+        string categorySetting = string.Join(",", categories);
         DustOptionsBtn.Flyout?.Hide();
         EndDustComparison(refresh: false);
         EndOverlayGesture();
         if (_mode != SampleMode.None) ExitMode();
         EnterDustPositiveView();
-        using var owner = new CancellationTokenSource();
-        _dustReviewOperation = owner;
+        vm.CapturePureNegRollEdits();
+        RollFrame[] targets = wholeRoll ? vm.Frames.ToArray() : [frame];
+        var jobs = new List<PureNegJob>();
+        var roll = vm.CurrentRoll;
+        string? preparationFailure = null;
+        foreach (RollFrame target in targets)
+        {
+            try
+            {
+                var writeInput = vm.PreparePureNegInput(target, autoApply: wholeRoll);
+                var job = new PureNegJob(target.PureNegProgress);
+                string polarity = PureNegComponent.PolarityForFilm(polarityIndex, target.Params.IsPositiveFilm);
+                _pureNegJobs.Add(target, job);
+                target.PureNegProgress = 0;
+                jobs.Add(job);
+                job.Completion = RunPureNegAsync(vm, target, job, writeInput, polarity, sensitivity,
+                    categorySetting, wholeRoll, target.Params.AutomaticDustMask);
+            }
+            catch (Exception ex)
+            {
+                vm.StatusText = target.Label + " · " + Loc.T("自动除尘失败") + " · " + ex.Message;
+                preparationFailure = vm.StatusText;
+                if (!wholeRoll) DustReviewStatus.Text = vm.StatusText;
+            }
+        }
+        UpdateDustToolbar();
+        if (!wholeRoll) return;
+        await Task.WhenAll(jobs.Select(job => job.Completion));
+        if (!_closePending && ReferenceEquals(Vm, vm) && ReferenceEquals(roll, vm.CurrentRoll))
+        {
+            string summary = Loc.F($"整卷 PURE Neg 除尘完成 {jobs.Count(job => job.Succeeded)}/{targets.Length} 帧");
+            string? failure = jobs.LastOrDefault(job => job.Failure is not null)?.Failure ?? preparationFailure;
+            vm.StatusText = failure is null ? summary : summary + " · " + failure;
+        }
+    }
+
+    private async Task RunPureNegAsync(MainViewModel vm, RollFrame frame, PureNegJob job,
+        Func<string, CancellationToken, Task<(MainViewModel.PureNegInput Input, DustReviewProjection.GeometryKey Geometry)>> writeInput,
+        string polarity, string sensitivity, string categories, bool autoApply, DustMask? previousMask)
+    {
+        using var owner = job.Cancellation;
         CancellationToken ct = owner.Token;
         DirectoryInfo? workspace = null;
-        bool IsCurrent() => ReferenceEquals(_dustReviewOperation, owner) && ReferenceEquals(vm.CurrentFrame, frame);
+        bool acquired = false;
+        bool OwnsToolbar() => ReferenceEquals(Vm, vm) && ReferenceEquals(vm.CurrentFrame, frame) && DustToolbar.IsVisible;
         void Status(string value)
         {
-            if (!IsCurrent()) return;
+            job.Status = value;
+            if (!OwnsToolbar()) return;
             DustReviewStatus.Text = value;
             UpdateDustToolbar();
         }
@@ -330,19 +423,25 @@ public partial class MainWindow
         clock.Tick += (_, _) => DetectionStatus();
         var progress = new Progress<PureNegComponent.DetectionProgress>(value =>
         {
+            if (!detecting || ct.IsCancellationRequested) return;
             detection = value;
+            frame.PureNegProgress = Math.Max(frame.PureNegProgress, 5 + .9 * Math.Clamp(value.Percent, 0, 100));
             DetectionStatus();
         });
 
         try
         {
+            Status(Loc.T("等待自动除尘"));
+            await _pureNegQueue.WaitAsync(ct);
+            acquired = true;
             ct.ThrowIfCancellationRequested();
             workspace = Directory.CreateTempSubdirectory("openrevelare-pureneg-");
             string path = Path.Combine(workspace.FullName, "input.tiff");
             Status(Loc.T("正在渲染全分辨率照片"));
-            var input = await vm.WritePureNegInputAsync(path, ct);
+            var (input, geometry) = await writeInput(path, ct);
             input.Stamp.RequireCurrent();
 
+            frame.PureNegProgress = 5;
             Status(Loc.T("正在检测灰尘"));
             detecting = true;
             elapsed.Start();
@@ -352,7 +451,7 @@ public partial class MainWindow
             using (RenderTrace.Scope("dust.detect"))
             {
                 review = await PureNegComponent.PrepareAsync(workspace.FullName, path, polarity, sensitivity,
-                    string.Join(",", categories), progress, ct);
+                    categories, progress, ct);
                 RenderTrace.Count(review.Native ? "dust.engine.native" : "dust.engine.javascript");
                 if (review.Width != input.Width || review.Height != input.Height)
                     throw new InvalidDataException("PURE Neg changed the source grid.");
@@ -360,55 +459,118 @@ public partial class MainWindow
             }
             detecting = false;
             clock.Stop();
-            if (!IsCurrent()) return;
-            Status(Loc.T("正在准备蒙版审核"));
+            ct.ThrowIfCancellationRequested();
+            frame.PureNegProgress = 97;
+            Status(Loc.T(autoApply ? "正在应用自动除尘" : "正在准备蒙版审核"));
             input.Stamp.RequireCurrent();
-            if (vm.CurrentDustReviewGeometry() is not { } geometry) return;
             var projection = await Task.Run(() =>
                 new DustReviewProjection(geometry, input.Width, input.Height, input.Bounds, runs), ct);
-            if (!IsCurrent()) return;
-            if (vm.CurrentDustReviewGeometry() != geometry)
-            {
-                Status(Loc.T("画面构图已更改，请重新检测。"));
-                return;
-            }
+            ct.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(Vm, vm) || !vm.Frames.Contains(frame)) return;
+            input.Stamp.RequireCurrent();
             // Keep zero-detection reviews too: missed defects can be painted in,
             // and checked clean images are useful training contributions.
             var selected = new DustMask(input.Width, input.Height, input.Bounds,
                 runs.Where(run => projection.VisibleIds.Contains(run.RegionId)).Select(run => run.Run));
-            ReleaseDustDraft(_dustReviewDraft);
+            if (autoApply)
+            {
+                vm.ApplyPureNegRollMask(frame, input, selected, previousMask);
+                if (_pendingPureNegReviews.Remove(frame, out var oldDraft)) ReleaseDustDraft(oldDraft);
+                if (ReferenceEquals(vm.CurrentFrame, frame) && _dustReviewDraft is not null) ResetDustReview(refresh: true);
+                job.Succeeded = true;
+                return;
+            }
             var previousSample = _dustTrainingSamples.LastOrDefault(s => ReferenceEquals(s.FrameKey, frame));
             var sample = new DustTrainingSample(frame, frame.Label, workspace.FullName, input, review,
                 selected, geometry, projection.VisibleIds, identity: previousSample?.Identity);
-            _dustReviewDraft = new(input, geometry, projection, new(selected), Workspace: workspace.FullName,
-                Detection: review, Automatic: selected, Sample: sample);
+            StorePureNegReview(frame, new(input, geometry, projection, new(selected), Workspace: workspace.FullName,
+                Detection: review, Automatic: selected, Sample: sample));
             workspace = null; // The review owns its immutable input until apply/cancel/replacement.
-            _dustView = DustView.After;
-            vm.IsDustReviewActive = true;
-            UpdateDustReviewDisplay();
-            _dustReviewOperation = null;
-            UpdateDustToolbar();
+            job.Succeeded = true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (IsCurrent())
-            {
-                DustReviewStatus.Text = Loc.T("自动除尘失败") + " · " + ex.Message;
-                UpdateDustToolbar();
-            }
+            string failure = Loc.T("自动除尘失败") + " · " + ex.Message;
+            job.Failure = frame.Label + " · " + failure;
+            if (OwnsToolbar()) Status(failure);
+            else if (ReferenceEquals(Vm, vm) && vm.Frames.Contains(frame)) vm.StatusText = job.Failure;
         }
         finally
         {
             detecting = false;
             clock.Stop();
             if (workspace is not null) PureNegComponent.DeleteTemporaryDirectory(workspace.FullName);
-            if (ReferenceEquals(_dustReviewOperation, owner))
+            _pureNegJobs.Remove(frame);
+            frame.PureNegProgress = job.Succeeded ? 100 : job.PreviousProgress;
+            if (acquired) _pureNegQueue.Release();
+            if (OwnsToolbar())
             {
-                _dustReviewOperation = null;
+                if (job.Succeeded && (autoApply || TryOpenPendingPureNegReview())) UpdateDustReviewDisplay();
+                else if (ct.IsCancellationRequested) UpdateDustReviewDisplay();
                 UpdateDustToolbar();
             }
+            else if (_pureNegJobs.Count == 0 && ReferenceEquals(Vm, vm)) UpdateDustToolbar();
         }
+    }
+
+    private void StorePureNegReview(RollFrame frame, DustReviewDraft draft)
+    {
+        if (_pendingPureNegReviews.Remove(frame, out var previous)) ReleaseDustDraft(previous);
+        _pendingPureNegReviews.Add(frame, draft);
+    }
+
+    private bool TryOpenPendingPureNegReview()
+    {
+        if (Vm is not { CurrentFrame: { } frame, IsBusy: false } vm ||
+            !_pendingPureNegReviews.Remove(frame, out var draft)) return false;
+        if (!draft.Input.Stamp.IsCurrent || vm.CurrentDustReviewGeometry() != draft.Geometry)
+        {
+            ReleaseDustDraft(draft);
+            frame.PureNegProgress = frame.Params.AutomaticDustMask is not null ? 100 : -1;
+            vm.StatusText = Loc.T("画面构图已更改，请重新检测。");
+            return false;
+        }
+        ReleaseDustDraft(_dustReviewDraft);
+        _dustReviewDraft = draft;
+        _dustView = DustView.After;
+        vm.IsDustReviewActive = true;
+        return true;
+    }
+
+    private void OnPureNegBadgeClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: RollFrame frame } || Vm is not { } vm) return;
+        _requestedDustFrame = frame;
+        vm.CurrentFrame = frame;
+        OpenRequestedDustFrame();
+    }
+
+    private void OpenRequestedDustFrame()
+    {
+        if (Vm is not { IsBusy: false } vm) return;
+        if (_requestedDustFrame is { } frame)
+        {
+            _requestedDustFrame = null;
+            if (vm.HasImage && ReferenceEquals(vm.CurrentFrame, frame)) OpenDustToolbar();
+        }
+        else if (DustToolbar.IsVisible && TryOpenPendingPureNegReview()) UpdateDustReviewDisplay();
+    }
+
+    private void PrunePureNegJobs()
+    {
+        if (Vm is not { } vm) return;
+        foreach (var (frame, job) in _pureNegJobs.ToArray())
+            if (!vm.Frames.Contains(frame)) job.Cancellation.Cancel();
+        foreach (var frame in _pendingPureNegReviews.Keys.Where(frame => !vm.Frames.Contains(frame)).ToArray())
+            if (_pendingPureNegReviews.Remove(frame, out var draft)) ReleaseDustDraft(draft);
+    }
+
+    private Task StopPureNegJobsAsync()
+    {
+        var jobs = _pureNegJobs.Values.ToArray();
+        foreach (var job in jobs) job.Cancellation.Cancel();
+        return Task.WhenAll(jobs.Select(job => job.Completion));
     }
 
     private void UpdateDustReviewDisplay()
@@ -421,7 +583,8 @@ public partial class MainWindow
         vm.ShowDustMask = showMask && draft is null;
         vm.ShowDustReviewOverlay(showMask ? draft?.Projection : null, draft?.Editor.Mask);
         DustReviewStatus.Text = null;
-        if (draft is not null)
+        if (CurrentPureNegJob is { } job) DustReviewStatus.Text = job.Status;
+        else if (draft is not null)
         {
             int total = draft.Projection.VisibleIds.Count;
             string summary = draft.Detected ? Loc.F($"{total} 处") : Loc.T("除尘");
@@ -500,6 +663,7 @@ public partial class MainWindow
 
     private void BeginAppliedDustReview()
     {
+        if (CurrentPureNegJob is not null || TryOpenPendingPureNegReview()) return;
         if (_dustReviewDraft is not null || Vm is not { } vm ||
             vm.AppliedDustReview() is not { } applied || vm.CurrentDustReviewGeometry() is not { } geometry) return;
         var runs = applied.Mask.EnumerateRuns().Select(run => new PureNegComponent.CandidateRun(0, run)).ToArray();
@@ -571,6 +735,7 @@ public partial class MainWindow
         {
             if (IsDustMode) ExitMode();
             vm.ApplyPureNegMask(draft.Input, draft.Editor.Mask);
+            var pureNegFrame = draft is { Detected: true, Sample.FrameKey: RollFrame frame } ? frame : null;
             if (draft.Sample is { } sample)
             {
                 sample.UpdateReview(draft.Editor.Mask, DustDraftHistory(draft));
@@ -582,6 +747,7 @@ public partial class MainWindow
                 _dustReviewDraft = draft with { Workspace = null, Sample = null };
             }
             ResetDustReview(refresh: false);
+            if (pureNegFrame is not null) pureNegFrame.PureNegProgress = 100;
             if (_dustTrainingSamples.Count > 0)
                 DustReviewStatus.Text = Loc.T("已应用修复。可在「除尘设置」导出 PURE Neg 训练数据包，帮助原项目改进识别。");
         }
@@ -594,6 +760,7 @@ public partial class MainWindow
 
     private void OnCancelDustReviewClick(object? sender, RoutedEventArgs e)
     {
+        if (CurrentPureNegJob is { } job) { job.Cancellation.Cancel(); return; }
         if (_dustReviewOperation is not { } operation) { ResetDustReview(); return; }
         _dustReviewOperation = null;
         operation.Cancel();
@@ -602,7 +769,12 @@ public partial class MainWindow
         else UpdateDustToolbar();
     }
 
-    private void OnClearAutomaticDustClick(object? sender, RoutedEventArgs e) => Vm?.ClearAutomaticDust();
+    private void OnClearAutomaticDustClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { CurrentFrame: { } frame } vm) return;
+        vm.ClearAutomaticDust();
+        frame.PureNegProgress = -1;
+    }
 
     private static void ReleaseDustDraft(DustReviewDraft? draft)
     {

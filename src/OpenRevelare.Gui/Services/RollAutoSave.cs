@@ -65,8 +65,8 @@ public sealed class RollAutoSave
         // Loop, not a single await: the write that just finished may have been followed by
         // another (an idle-pause tick can land between two continuations).
         while (_inFlight is { } running) await running;
-        // One write, not "until clean": the roll warm-up dirties the cover every time a decode
-        // lands, so waiting for a quiet moment would mean waiting for the whole roll.
+        // One write. A cover render that lost its snapshot may queue a retry without delaying
+        // the caller after the project has already been saved.
         return !_dirty || await SaveAsync();
     }
 

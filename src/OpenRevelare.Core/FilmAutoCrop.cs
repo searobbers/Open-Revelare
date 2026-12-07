@@ -43,9 +43,9 @@ public static partial class FilmAutoCrop
         return Geometry.ApplyRotation(image, parameters.Rotation, fill: 0);
     }
 
-    public static Detection? Detect(ImageBuffer source)
+    public static Detection? Detect(ImageBuffer source, bool straighten = true)
     {
-        var detection = DetectCore(source, straighten: true);
+        var detection = DetectCore(source, straighten);
         return detection is null ? null : MeasureFilmEdges(source, detection);
     }
 

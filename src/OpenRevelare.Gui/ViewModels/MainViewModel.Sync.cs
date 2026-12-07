@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Interop;
 using OpenRevelare.Gui.Models;
@@ -20,6 +21,51 @@ public partial class MainViewModel
     private FrameParams? _calClipboard, _sceneClipboard;
     [ObservableProperty] private bool _hasCalClipboard;
     [ObservableProperty] private bool _hasSceneClipboard;
+    [ObservableProperty] private bool _densitySyncLocked;
+
+    public bool CanEditDensitySync => HasImage && !IsBusy && !HasLongTask && CurrentFrame is not null;
+    public bool CanSyncDensity => CanEditDensitySync && HasOtherFrames;
+
+    [RelayCommand]
+    private void ToggleDensitySyncLock()
+    {
+        if (!CanEditDensitySync || !_paramsLoaded || IsLibraryMode) return;
+        CommitUndo();
+        DensitySyncLocked = !DensitySyncLocked;
+        MarkEdit();
+        CommitUndo();
+    }
+
+    [RelayCommand]
+    private void SyncDMin() => SyncDensityEndpoint(highlight: false);
+
+    [RelayCommand]
+    private void SyncDMax() => SyncDensityEndpoint(highlight: true);
+
+    private void SyncDensityEndpoint(bool highlight)
+    {
+        if (!CanSyncDensity || !_paramsLoaded || IsLibraryMode || CurrentFrame is not { } current) return;
+        double[] density = highlight ? DMaxPerChannel : DMinPerChannel;
+        var others = FrameScope.OtherFrames(Frames, current, selectedOnly: false);
+        var targets = others.Where(frame => !frame.Params.DensitySyncLocked && !frame.IsSourceMissing).ToArray();
+        var compatible = targets.Where(frame => highlight
+            ? density.Zip(frame.Params.DMinPerChannel, (max, min) => max > min).All(valid => valid)
+            : density.Zip(frame.Params.DMaxPerChannel, (min, max) => max > min).All(valid => valid)).ToArray();
+        if (compatible.Length != 0)
+        {
+            CancelRollAnalysis();
+            if (!TryApplyBatch(compatible, target =>
+            {
+                if (highlight) target.DMaxPerChannel = (double[])density.Clone();
+                else target.DMinPerChannel = (double[])density.Clone();
+            }, current)) return;
+            RestartThumbnails();
+        }
+        string name = highlight ? "D_max" : "D_min";
+        StatusText = Loc.F($"已同步 {name} 到 {compatible.Length} 帧，跳过 {others.Count - compatible.Length} 帧。");
+        if (targets.Length != compatible.Length)
+            StatusText += " " + Loc.T("逐通道 D_max 必须大于 D_min。");
+    }
 
     /// <summary>Context for roll-wide actions, shown before the user applies either one.</summary>
     private string RollBroadcastHint => CurrentFrame is { } source
@@ -50,10 +96,11 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(SceneBroadcastHint));
         foreach (string property in new[] { nameof(CurrentFrameIdentity), nameof(CurrentFramePosition),
             nameof(SelectedFrameCount), nameof(HasFrameSelection), nameof(SelectionContext), nameof(FrameSelectionSummary),
-            nameof(HasOtherFrames), nameof(CanApplySceneToRoll), nameof(ContextTargetCount),
+            nameof(HasOtherFrames), nameof(CanApplySceneToRoll), nameof(CanEditDensitySync), nameof(CanSyncDensity), nameof(ContextTargetCount),
             nameof(CanApplyContextTargets), nameof(BroadcastSourceText), nameof(BroadcastTargetText),
             nameof(CalibrationApplyLabel), nameof(SceneApplyLabel), nameof(CompositionTargetLabel),
-            nameof(CropBatchDetectionLabel), nameof(CanSyncReferenceCrop), nameof(CropSyncLabel), nameof(GeometrySyncLabel), nameof(SprocketSyncLabel) }) OnPropertyChanged(property);
+            nameof(CropBatchDetectionLabel), nameof(CanSyncReferenceCrop), nameof(CropSyncLabel), nameof(GeometrySyncLabel), nameof(SprocketSyncLabel),
+            nameof(CanManualSplit), nameof(CanSyncManualSplit), nameof(ManualSplitSyncLabel) }) OnPropertyChanged(property);
     }
     private bool HasSceneSyncGroups => Sync.SceneWb || Sync.SceneExposure || Sync.SceneTone || Sync.SceneCurves;
     private bool CheckSceneSyncGroups(bool scene)
@@ -122,7 +169,7 @@ public partial class MainViewModel
         // the frame on screen, and pasting must not silently discard an uncommitted tweak to a
         // group the paste does not cover. Restore render-only suppressions before storing.
         FrameParams target = CurrentParamsForStorage();
-        CopyGroups(clip, target, cal, scene);
+        CopyGroups(clip, target, cal, scene, respectDensityLock: false);
         CurrentFrame.Params = target;
         LoadParams(target);          // push the result back into the controls
         SetThumbnail(CurrentFrame, null);
@@ -236,6 +283,8 @@ public partial class MainViewModel
         CommitUndo();
         foreach (var (frame, next) in prepared)
         {
+            if (frame.Params.CropRect != next.CropRect)
+                next.CalibrationRegion = CalibrationRegionInFile(frame.Params.CalibrationRegion, frame.Params.CropRect);
             frame.Params = next;
             SetThumbnail(frame, null);
         }
@@ -245,14 +294,14 @@ public partial class MainViewModel
     }
 
     /// <summary>Copy the SyncOptions-enabled field groups from s into d.</summary>
-    private void CopyGroups(FrameParams s, FrameParams d, bool cal, bool scene)
+    private void CopyGroups(FrameParams s, FrameParams d, bool cal, bool scene, bool respectDensityLock = true)
     {
         if (cal)
         {
             // 片基与两端一起走，没有单独的「白平衡」开关。两端端点就是白平衡（通道间差即
             // 色偏），而它们又是相对片基测的密度——分成两个开关就必然出现「只勾一个」的
             // 半套标定：换了片基却不换端点，等于让目标帧拿一把新尺子去量旧刻度。
-            if (Sync.CalFilmBase)
+            if (Sync.CalFilmBase && (!respectDensityLock || !d.DensitySyncLocked))
             {
                 d.TBase = (double[])s.TBase.Clone();
                 d.DMinPerChannel = (double[])s.DMinPerChannel.Clone();

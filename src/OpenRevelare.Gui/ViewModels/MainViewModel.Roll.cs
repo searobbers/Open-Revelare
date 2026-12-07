@@ -1272,10 +1272,12 @@ public partial class MainViewModel
         // Fold the current frame's live edits in, then use its calibration as the template.
         CommitLiveParams(CurrentFrame);
         FrameParams template = (CurrentFrame?.Params ?? new FrameParams()).Clone();
+        if (!IsPositiveFilm && Settings.Current.EnableSprocketMaskOnImport) template.SprocketEnabled = true;
         RollFrame.ResetScene(template);
         // Geometry is per-scan; don't inherit crop/straighten. The cell goes with the crop — these
         // are different files, so the current frame's place in ITS strip says nothing about them.
         template.CropRect = null; template.SplitCell = null; template.Rotation = 0;
+        template.ManualSplit = null; template.ManualSplitParentId = null;
 
         // Resolve each new source independently; never inherit the previous frame's lens profile.
         var rollBefore = _roll;
@@ -1482,15 +1484,18 @@ public partial class MainViewModel
     /// </summary>
     private (int Start, int Count) GroupAt(int index)
     {
+        if (Frames[index].Params.ManualSplitParentId is not null) return (index, 1);
         string path = Frames[index].Path;
         int start = index;
         while (start > 0 &&
                Frames[start].IsVirtual &&
+               Frames[start - 1].Params.ManualSplitParentId is null &&
                string.Equals(Frames[start - 1].Path, path, StringComparison.OrdinalIgnoreCase))
             start--;
         int end = start;
         while (end + 1 < Frames.Count &&
                Frames[end + 1].IsVirtual &&
+               Frames[end + 1].Params.ManualSplitParentId is null &&
                string.Equals(Frames[end + 1].Path, path, StringComparison.OrdinalIgnoreCase))
             end++;
         return (start, end - start + 1);
@@ -1506,9 +1511,10 @@ public partial class MainViewModel
         // Collect victims: the targets, plus (for a real frame) all its virtual copies.
         var victims = new HashSet<RollFrame>(targets);
         foreach (RollFrame target in targets)
-            if (!target.IsVirtual)
+            if (!target.IsVirtual && target.Params.ManualSplitParentId is null)
                 foreach (RollFrame f in Frames)
-                    if (f.IsVirtual && string.Equals(f.Path, target.Path, StringComparison.OrdinalIgnoreCase))
+                    if (f.IsVirtual && f.Params.ManualSplitParentId is null
+                        && string.Equals(f.Path, target.Path, StringComparison.OrdinalIgnoreCase))
                         victims.Add(f);
         if (victims.Count >= Frames.Count) { StatusText = Loc.T("至少保留一帧，无法移除"); return; }
 

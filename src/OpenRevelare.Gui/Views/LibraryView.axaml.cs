@@ -16,13 +16,13 @@ namespace OpenRevelare.Gui.Views;
 /// </summary>
 public partial class LibraryView : UserControl
 {
-    public static readonly StyledProperty<double> RollCardWidthProperty =
-        AvaloniaProperty.Register<LibraryView, double>(nameof(RollCardWidth), 268);
+    public static readonly StyledProperty<double> RollPreviewHeightProperty =
+        AvaloniaProperty.Register<LibraryView, double>(nameof(RollPreviewHeight), 150);
 
-    public double RollCardWidth
+    public double RollPreviewHeight
     {
-        get => GetValue(RollCardWidthProperty);
-        set => SetValue(RollCardWidthProperty, value);
+        get => GetValue(RollPreviewHeightProperty);
+        set => SetValue(RollPreviewHeightProperty, value);
     }
 
     public LibraryView()
@@ -30,10 +30,9 @@ public partial class LibraryView : UserControl
         InitializeComponent();
         RollWallScroll.SizeChanged += (_, _) =>
         {
-            // Reserve the scrollbar and padding so the last card never spills out of its row.
-            double available = Math.Max(0, RollWallScroll.Bounds.Width - 32);
-            int columns = Math.Max(1, (int)(available / 238));
-            RollCardWidth = Math.Clamp(Math.Floor(available / columns) - 10, 228, 268);
+            // Leave room for the scroll bar, row margins, and card padding.
+            double available = Math.Max(0, RollWallScroll.Bounds.Width - 52);
+            RollPreviewHeight = Math.Max(1, available / FilmIndexCover.PreviewAspect);
         };
     }
 
@@ -58,11 +57,6 @@ public partial class LibraryView : UserControl
         Control c when c.DataContext is RollCard card => card,
         _ => null,
     };
-
-    private async void OnNewTileTapped(object? sender, TappedEventArgs e)
-    {
-        if (NewRollRequested is { } handler) await handler();
-    }
 
     private async void OnNewRollClick(object? sender, RoutedEventArgs e)
     {
@@ -114,24 +108,23 @@ public partial class LibraryView : UserControl
             await new InfoDialog(Loc.T("读不到卷信息"), Loc.T("无法读取该卷的工程文件。")).ShowDialog(Root());
             return;
         }
-        var edited = await new RollInfoDialog(card.Title, current)
+        var edited = await new RollInfoDialog(card.Title, current, card.Roll?.FrameCount ?? 0,
+                Catalog.Rolls.Select(roll => roll.CameraBody), card.Roll?.Id, Catalog.Rolls.Select(roll => roll.Location))
             .ShowDialog<OpenRevelare.Gui.Models.RollNotes?>(Root());
         if (edited is null) return;
         if (vm.SaveNotes(card, edited) is { } error)
             await new InfoDialog(Loc.T("保存失败"), error).ShowDialog(Root());
+        else
+            await vm.RefreshCoverAsync(card);
     }
 
     /// <summary>
-    /// Save this roll's stored cover sheet somewhere. Deliberately a COPY of the cover rather than
-    /// a fresh render: the cover is already the full 2048-px sheet with its info bar, and
-    /// re-rendering from the wall would mean decoding the entire roll for a menu click. Use
-    /// 文件 → 导出印样 with the roll open when a from-scratch export is wanted.
+    /// Render the full-roll index with the current roll information.
     /// </summary>
     private async void OnExportSheetClick(object? sender, RoutedEventArgs e)
     {
-        if (CardOf(sender) is not { } card || card.Roll is not { } roll) return;
-        string source = SheetStore.PathFor(roll.Id);
-        if (!File.Exists(source))
+        if (CardOf(sender) is not { } card || card.Roll is not { } roll || Vm is not { } vm) return;
+        if (!SheetStore.Exists(roll.Id))
         {
             await new InfoDialog(Loc.T("还没有印样"),
                     Loc.T("这一卷还没有生成过印样封面。打开它一次，封面会自动生成。")).ShowDialog(Root());
@@ -139,13 +132,13 @@ public partial class LibraryView : UserControl
         }
         var file = await Root().StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = Loc.T("保存封面印样副本"),
+            Title = Loc.T("导出整卷缩略图"),
             DefaultExtension = "jpg",
             SuggestedFileName = card.Title,
             FileTypeChoices = new[] { new FilePickerFileType("JPEG") { Patterns = new[] { "*.jpg", "*.jpeg" } } },
         });
         if (file?.TryGetLocalPath() is not { } target) return;
-        try { File.Copy(source, target, overwrite: true); }
+        try { await vm.ExportFilmIndexAsync(roll, target); }
         catch (Exception ex) { await new InfoDialog(Loc.T("导出失败"), ex.Message).ShowDialog(Root()); }
     }
 

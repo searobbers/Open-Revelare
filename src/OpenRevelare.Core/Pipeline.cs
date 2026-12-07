@@ -504,7 +504,7 @@ public static class Pipeline
         if (cal.Rotation != 0.0)
             result = Geometry.ApplyRotation(result, cal.Rotation);
         if (cal.CropRect != null)
-            result = Geometry.ApplyCrop(result, cal.CropRect.Value);
+            result = Geometry.ApplyCrop(result, cal.CropRect.Value, cal.FlipH, cal.FlipV);
 
         if (trackFill && (sprocketMask != null || cal.Rotation != 0.0))
             fill = MapFillThroughGeometry(sprocketMask, src.Width, src.Height, cal);
@@ -543,7 +543,7 @@ public static class Pipeline
         if (cal.Rotation != 0.0)
             mask = Geometry.ApplyRotation(mask, cal.Rotation, fill: 1.0f);
         if (cal.CropRect != null)
-            mask = Geometry.ApplyCrop(mask, cal.CropRect.Value);
+            mask = Geometry.ApplyCrop(mask, cal.CropRect.Value, cal.FlipH, cal.FlipV);
 
         var fill = new bool[mask.PixelCount];
         float[] data = mask.Data;

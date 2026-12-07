@@ -124,6 +124,11 @@ public static class Settings
         /// </summary>
         public bool AutoInvertOnImport { get; set; } = true;
 
+        public int AutoCalibrationRegionPercent { get; set; } = 90;
+
+        /// <summary>Enable the mask on a new negative roll when import detects a light-board threshold.</summary>
+        public bool EnableSprocketMaskOnImport { get; set; }
+
         /// <summary>
         /// Whether the import dialog's strip-split box opens ticked.
         ///
@@ -162,6 +167,9 @@ public static class Settings
         // Device identities are reusable; per-frame dates/exposures deliberately are not.
         public List<CaptureDevice> FilmCameras { get; set; } = [];
         public List<CaptureDevice> FilmLenses { get; set; } = [];
+        public List<string> RollCameras { get; set; } = [];
+        public List<string> ShootingLocations { get; set; } = [];
+        public Dictionary<string, List<string>> CustomFilmStocks { get; set; } = [];
     }
 
     /// <summary>

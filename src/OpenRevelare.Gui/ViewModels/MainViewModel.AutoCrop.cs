@@ -75,6 +75,7 @@ public partial class MainViewModel
         if (!CanAutoCrop || CurrentFrame is null || _autoCropRecovery is not {} recovery) return;
         CommitUndo(); CommitLiveParams(CurrentFrame);
         var next = CurrentFrame.Params.Clone();
+        next.CalibrationRegion = CalibrationRegionInFile(next.CalibrationRegion, next.CropRect);
         next.CropRect = recovery.HadCrop ? (recovery.X,recovery.Y,recovery.W,recovery.H) : null;
         next.QuarterTurns = recovery.QuarterTurns; next.FlipH = recovery.FlipH; next.FlipV = recovery.FlipV;
         next.Rotation = recovery.Rotation; next.AutoCropRecovery = null; next.AutoCropReviewReason = "";
@@ -228,6 +229,7 @@ public partial class MainViewModel
                     ? "整卷互校结果：借助其它帧的尺寸与本帧边线定位，请检查；不满意可恢复。"
                     : "边界辅助结果：可直接拖框调整；不满意可撤销。";
                 var r = s.Crop!.Value;
+                s.Params.CalibrationRegion = CalibrationRegionInFile(s.Params.CalibrationRegion, s.Params.CropRect);
                 s.Params.Rotation += s.Detection!.RotationCorrection;
                 s.Params.CropRect = (r.X, r.Y, r.W, r.H);
                 RememberAppliedCropEvidence(s.Frame, before, s.Params, s.Detection!);
@@ -241,6 +243,7 @@ public partial class MainViewModel
                 s.Params.AutoCropRecovery = AutoCropRecovery.Capture(s.Params);
                 s.Params.AutoCropReviewReason = "推测框仅供参考，请直接拖框调整；不满意可撤销。";
                 var r = s.Crop!.Value.Rect;
+                s.Params.CalibrationRegion = CalibrationRegionInFile(s.Params.CalibrationRegion, s.Params.CropRect);
                 s.Params.Rotation += s.Crop!.Value.RotationCorrection;
                 s.Params.CropRect = (r.X, r.Y, r.W, r.H);
                 s.Frame.Params = s.Params;

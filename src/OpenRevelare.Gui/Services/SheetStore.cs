@@ -3,12 +3,7 @@ using OpenRevelare.Core;
 namespace OpenRevelare.Gui.Services;
 
 /// <summary>
-/// One contact sheet per roll, on disk — the catalog's cover art.
-///
-/// A roll's thumbnail is its contact sheet rather than a grid of per-frame JPEGs. It costs about
-/// the same (≈298 KB at a 2048 px long edge for 36 frames, vs ≈367 KB for 36 separate 384 px
-/// thumbnails), but it arrives with the roll's own info bar burned into it — camera, film, roll
-/// number, lab, date — so a wall of covers identifies itself without consulting the index.
+/// Cached full-roll frame renders and short film strips for the library.
 ///
 /// Lives in %LOCALAPPDATA% (or a user-chosen directory), NOT in the config dir: it is regenerable
 /// cache, and cache does not belong in the folder that holds the license and the settings. Losing
@@ -20,6 +15,7 @@ public static class SheetStore
     /// roll cover is never displayed larger than a card — storing 3072 would nearly double the
     /// footprint to sharpen an image nothing zooms into.</summary>
     public const int MaxLong = 2048;
+    internal const int PreviewWidth = 1536;
 
     /// <summary>Quality 82: at this size the difference from 88 is invisible on a cover and worth
     /// ~20% of the file. The exported sheet the user actually keeps is still written at 92.</summary>
@@ -40,24 +36,52 @@ public static class SheetStore
     }
 
     public static string PathFor(string rollId) => Path.Combine(Dir, rollId + ".jpg");
+    internal static string PreviewPathFor(string rollId) => Path.Combine(Dir, rollId + ".preview-v5.png");
+    internal static string PreviousPreviewPathFor(string rollId) => Path.Combine(Dir, rollId + ".preview-v4.png");
 
     public static bool Exists(string rollId) => File.Exists(PathFor(rollId));
 
     /// <summary>Write a roll's sheet, then bring the store back under budget.</summary>
-    public static void Save(string rollId, ImageBuffer sheet)
+    internal static void Save(string rollId, ImageBuffer sheet, byte[] preview, string format)
     {
         Directory.CreateDirectory(Dir);
         // The temp-and-replace this used to do by hand now lives in ExportFile, which
         // JpegIO.ExportJpeg routes through — so the roll list still never sees a half-written
         // cover, and there is one implementation of the dance instead of two.
-        JpegIO.ExportJpeg(sheet, PathFor(rollId), Quality);
+        JpegIO.ExportJpeg(sheet, PathFor(rollId), Quality, FilmIndexCover.CacheFormatPrefix + format);
+        ExportFile.Write(PreviewPathFor(rollId), path => File.WriteAllBytes(path, preview));
+        DeleteLegacyPreviews(rollId);
         Trim();
     }
 
     public static void Delete(string rollId)
     {
-        try { File.Delete(PathFor(rollId)); } catch { /* already gone */ }
+        DeleteFile(PathFor(rollId));
+        DeletePreview(rollId);
     }
+
+    internal static void DeletePreview(string rollId)
+    {
+        DeleteFile(PreviewPathFor(rollId));
+        DeleteLegacyPreviews(rollId);
+    }
+
+    private static void DeleteLegacyPreviews(string rollId)
+    {
+        DeleteFile(PreviousPreviewPathFor(rollId));
+        DeleteFile(Path.Combine(Dir, rollId + ".preview-v3.png"));
+        DeleteFile(Path.Combine(Dir, rollId + ".preview-v2.png"));
+        DeleteFile(Path.Combine(Dir, rollId + ".preview.png"));
+        DeleteFile(Path.Combine(Dir, rollId + ".preview.jpg"));
+    }
+
+    private static void DeleteFile(string path)
+    {
+        try { File.Delete(path); } catch { /* already gone */ }
+    }
+
+    private static IEnumerable<FileInfo> CachedFiles(DirectoryInfo dir) =>
+        dir.EnumerateFiles("*.jpg").Concat(dir.EnumerateFiles("*.preview*.png"));
 
     /// <summary>Total bytes on disk — shown in preferences so the cost is never a mystery.</summary>
     public static long TotalBytes()
@@ -65,7 +89,7 @@ public static class SheetStore
         try
         {
             return new DirectoryInfo(Dir).Exists
-                ? new DirectoryInfo(Dir).EnumerateFiles("*.jpg").Sum(f => f.Length)
+                ? CachedFiles(new DirectoryInfo(Dir)).Sum(f => f.Length)
                 : 0;
         }
         catch { return 0; }
@@ -86,7 +110,7 @@ public static class SheetStore
             // Sheets are rewritten constantly, so this is the one directory where a crash mid-write
             // is likely enough to be worth sweeping on the regular maintenance pass.
             ExportFile.CleanupStale(Dir);
-            FileInfo[] files = dir.GetFiles("*.jpg")
+            FileInfo[] files = CachedFiles(dir)
                 .Where(file => !file.Name.StartsWith(ExportFile.TempPrefix, StringComparison.Ordinal))
                 .ToArray();
             long total = files.Sum(f => f.Length);

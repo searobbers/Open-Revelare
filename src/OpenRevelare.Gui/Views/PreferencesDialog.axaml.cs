@@ -35,6 +35,7 @@ public sealed class PreferencesDialog : Window
     private TextBlock _dngNote = new();
     private TextBlock _concurrencyNote = new();
     private CheckBox _autoInvert = new();
+    private CheckBox _sprocketMaskOnImport = new();
     private CheckBox _cameraColor = new();
     private CheckBox _cacheOn = new();
     private CheckBox _cachePersist = new();
@@ -52,7 +53,7 @@ public sealed class PreferencesDialog : Window
     private sealed record State(int Backend, int Fbdd, int Theme, int Language, int Concurrency,
                                 bool CacheOn, bool CachePersist, string CacheDir, int CacheBudget,
                                 string SheetDir, int SheetBudget, bool AutoInvert, int Gpu, bool CameraColor,
-                                int Category, bool SequentialExport);
+                                int Category, bool SequentialExport, bool SprocketMaskOnImport);
 
     public PreferencesDialog()
     {
@@ -82,7 +83,8 @@ public sealed class PreferencesDialog : Window
             Gpu: s.GpuMode == GpuAccelerationMode.Off ? 1 : 0,
             CameraColor: s.CharacterizeRawNegativeView,
             Category: 0,
-            SequentialExport: s.SequentialPhotoExport));
+            SequentialExport: s.SequentialPhotoExport,
+            SprocketMaskOnImport: s.EnableSprocketMaskOnImport));
     }
 
     private State Snapshot() => new(
@@ -101,7 +103,8 @@ public sealed class PreferencesDialog : Window
         Gpu: Math.Max(0, _gpu.SelectedIndex),
         CameraColor: _cameraColor.IsChecked ?? false,
         Category: Math.Max(0, _category.SelectedIndex),
-        SequentialExport: _exportConcurrency.SelectedIndex == 1);
+        SequentialExport: _exportConcurrency.SelectedIndex == 1,
+        SprocketMaskOnImport: _sprocketMaskOnImport.IsChecked == true);
 
     private void Build(State v)
     {
@@ -133,6 +136,11 @@ public sealed class PreferencesDialog : Window
         _sheetNote = Note();
 
         _autoInvert = new CheckBox { Content = Loc.T("导入后自动整卷分析去色罩"), IsChecked = v.AutoInvert };
+        _sprocketMaskOnImport = new CheckBox
+        {
+            Content = Loc.T("新负片卷默认启用齿孔遮罩"),
+            IsChecked = v.SprocketMaskOnImport,
+        };
         _cacheOn = new CheckBox { Content = Loc.T("启用 DNG 转换磁盘缓存"), IsChecked = v.CacheOn };
         _cachePersist = new CheckBox { Content = Loc.T("跨会话保留（退出不删除，下次启动直接命中）"), IsChecked = v.CachePersist };
         _cacheDir = new TextBox { Watermark = Loc.T("留空 = 和源文件同目录"), Text = v.CacheDir };
@@ -190,7 +198,9 @@ public sealed class PreferencesDialog : Window
                 Row("界面语言 / Language", _language)),
             PreferenceCard(Loc.T("导入默认值"),
                 _autoInvert,
-                Description(Loc.T("只设置下一次导入的默认状态；导入窗口仍可逐次修改。"))));
+                Description(Loc.T("只设置下一次导入的默认状态；导入窗口仍可逐次修改。")),
+                _sprocketMaskOnImport,
+                Description(Loc.T("新负片卷的每帧都开启遮罩。检测不到齿孔或灯板时使用默认阈值 0.900。"))));
 
         Control imaging = CategoryPage(
             Loc.T("图像与性能"),
@@ -424,6 +434,7 @@ public sealed class PreferencesDialog : Window
         s.GpuMode = _gpu.SelectedIndex == 1 ? GpuAccelerationMode.Off : GpuAccelerationMode.Auto;
         GpuAcceleration.Mode = s.GpuMode;
         s.AutoInvertOnImport = _autoInvert.IsChecked ?? true;
+        s.EnableSprocketMaskOnImport = _sprocketMaskOnImport.IsChecked == true;
         s.CacheEnabled = _cacheOn.IsChecked ?? true;
         s.CachePersistent = _cachePersist.IsChecked ?? false;
         s.CacheDirectory = (_cacheDir.Text ?? "").Trim();

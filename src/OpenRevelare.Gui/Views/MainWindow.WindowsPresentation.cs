@@ -250,7 +250,7 @@ public partial class MainWindow
                 // thread-safe one-slot entry (it drains inline — InlinePreviewDispatcher),
                 // so the frame reaches the screen without waiting for a UI-thread turn that a drag
                 // does not give. Only the status-badge refresh still needs the UI thread.
-                PublishWindowsPresentation(snapshot.Epoch, buffer);
+                PublishWindowsPresentation(snapshot, buffer);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -262,7 +262,7 @@ public partial class MainWindow
     }
 
     /// <summary>Runs on the composition worker. Everything it touches on the UI is posted.</summary>
-    private void PublishWindowsPresentation(long epoch, PresentationBuffer buffer)
+    private void PublishWindowsPresentation(WindowsPresentationSnapshot snapshot, PresentationBuffer buffer)
     {
         // NO epoch check here — and this was the actual cause of "the picture only updates when
         // the mouse stops". Every pointer move captures a snapshot and bumps the epoch; composing
@@ -278,13 +278,16 @@ public partial class MainWindow
         // The epoch still gates failure REPORTING (ReportWindowsCompositionFailure), where an old
         // error must not overwrite the badge for a newer, healthy frame.
         //
-        // The one staleness that DOES invalidate a frame is the viewport having changed size: the
+        // A viewport resize invalidates a frame: the
         // native presenter rejects a buffer of the wrong size (InvalidSize) and tears itself down,
         // which blanked the preview and lost the crop frame the first time a frame composed before
         // a resize reached it. A resize always captures a new snapshot, so compare against the
-        // newest one captured and let that one carry the picture instead.
+        // newest one captured and let that one carry the picture instead. A removed or replaced
+        // sharp patch also invalidates a frame, so a completed composition cannot bring it back.
         if (_windowsPresentationClosed) return;
-        if (Volatile.Read(ref _newestWindowsSnapshot) is { } newest && newest.ViewportSize != buffer.Size) return;
+        if (Volatile.Read(ref _newestWindowsSnapshot) is { } newest &&
+            (newest.ViewportSize != buffer.Size ||
+             (snapshot.SharpPatch is { } patch && !ReferenceEquals(patch, newest.SharpPatch)))) return;
         try
         {
             ActivePreview!.PresentNewest(buffer);
@@ -303,7 +306,7 @@ public partial class MainWindow
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Dispatcher.UIThread.Post(
-                () => ReportWindowsCompositionFailure(epoch, ex),
+                () => ReportWindowsCompositionFailure(snapshot.Epoch, ex),
                 DispatcherPriority.Background);
         }
     }
@@ -353,6 +356,7 @@ public partial class MainWindow
 
         var overlays = new List<PresentationOverlay>();
         var primitives = new List<PresentationRasterPrimitive>();
+        MainViewModel.SharpPatch? sharpPatch = null;
 
         // The view model is platform-neutral (§11.1) and therefore tags every scene it builds with
         // the carrier's nominal white. The reference-white policy belongs to the DISPLAY, and this
@@ -385,6 +389,7 @@ public partial class MainWindow
             if (MainViewModel.ShouldPresentSharpPatch(vm.ShowClipping, vm.ShowSprocketMask) &&
                 vm.Patch is { } patch)
             {
+                sharpPatch = patch;
                 var normalized = new PreviewRect(patch.X, patch.Y, patch.W, patch.H);
                 overlays.Add(new PresentationOverlay(
                     _patchSoftProof.Fit(patch.Scene, contentHeadroom, displayHeadroom)
@@ -416,7 +421,9 @@ public partial class MainWindow
             }
 
             AddCropPrimitives(primitives, geometry, renderScaling);
-            AddTransientSelectionPrimitives(primitives, renderScaling);
+            AddManualSplitPrimitives(primitives, geometry, backgroundColor, renderScaling);
+            AddCalibrationRegionPrimitives(primitives, geometry, renderScaling);
+            AddTransientSelectionPrimitives(primitives, geometry, renderScaling);
         }
 
         return new WindowsPresentationSnapshot(
@@ -425,6 +432,7 @@ public partial class MainWindow
             contract,
             viewportSize,
             background,
+            sharpPatch,
             overlays.ToArray(),
             primitives.ToArray());
     }
@@ -499,7 +507,7 @@ public partial class MainWindow
 
     private void AddTransientSelectionPrimitives(
         List<PresentationRasterPrimitive> primitives,
-        double renderScaling)
+        PreviewViewportGeometry geometry, double renderScaling)
     {
         if (SelRect.IsVisible && SelRect.Width > 0d && SelRect.Height > 0d)
         {
@@ -509,11 +517,14 @@ public partial class MainWindow
                 SelRect.Width,
                 SelRect.Height,
                 renderScaling);
-            primitives.Add(new PresentationSolidRect(bounds, SrgbPremultiplied(PreviewOverlayStyle.MarqueeFill)));
-            primitives.Add(new PresentationRectOutline(
-                bounds,
-                PreviewOverlayStyle.FrameStrokeThickness * renderScaling,
-                SrgbPremultiplied(PreviewOverlayStyle.Marquee)));
+            if (_mode == SampleMode.CalibrationRegion)
+                AddDashedCalibrationOutline(primitives, bounds, geometry.ViewportPhysicalSize, renderScaling);
+            else
+            {
+                primitives.Add(new PresentationSolidRect(bounds, SrgbPremultiplied(PreviewOverlayStyle.MarqueeFill)));
+                primitives.Add(new PresentationRectOutline(bounds, PreviewOverlayStyle.FrameStrokeThickness * renderScaling,
+                    SrgbPremultiplied(PreviewOverlayStyle.Marquee)));
+            }
         }
 
         if (SelLine.IsVisible)
@@ -843,6 +854,7 @@ public partial class MainWindow
         DisplayContract Contract,
         PresentationPixelSize ViewportSize,
         PresentationScene Background,
+        MainViewModel.SharpPatch? SharpPatch,
         IReadOnlyList<PresentationOverlay> Overlays,
         IReadOnlyList<PresentationRasterPrimitive> Primitives);
 }

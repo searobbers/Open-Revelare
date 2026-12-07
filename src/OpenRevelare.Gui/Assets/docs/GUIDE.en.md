@@ -193,12 +193,10 @@ bar.
 
 **Sprocket mask** (automatic — no dialog)
 
-The threshold is measured by a bright-end valley detection and applied to the roll on import, so an
-import goes straight to a picture. **It keys off the brightness split between panel and film base,
-not on the shape of any sprocket hole** — so a 120 roll with no sprockets but the panel showing
-around the negative is recognised and the panel excluded just the same. Only when no panel can
-actually be measured (a flatbed scan, or a negative that covers the panel completely) is the roll
-treated as having none, and no mask is forced onto it.
+Under **Settings → Preferences → General → Import defaults**, select **Enable sprocket masking by
+default for new negative rolls**. This enables the mask on every frame of imported colour or
+black-and-white negatives. Detection also runs with automatic roll analysis turned off. If no
+sprocket-hole or light-board threshold can be measured, the mask uses the default threshold of 0.900.
 
 To check or adjust it, open **Sprocket mask** at the bottom of the right-hand panel (it sits below
 the Cineon / Display tabs and stays put whichever is open) and tick "show mask" for the red overlay.

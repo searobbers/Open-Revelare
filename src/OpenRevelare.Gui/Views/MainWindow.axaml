@@ -6,10 +6,10 @@
         xmlns:views="using:OpenRevelare.Gui.Views"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" d:DesignWidth="1280" d:DesignHeight="840"
+        mc:Ignorable="d" d:DesignWidth="1106" d:DesignHeight="776"
         x:Class="OpenRevelare.Gui.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Width="1280" Height="840" MinWidth="800" MinHeight="520"
+        Width="1106" Height="776" MinWidth="800" MinHeight="520"
         Background="{DynamicResource BgBrush}"
         Title="OpenRevelare">
 
@@ -23,7 +23,8 @@
              spine as the Python build). The strip keeps only the three commands
              you actually hit mid-edit: 撤销 / 重做 / 重置.
              ═══════════════════════════════════════════════════════════════════ -->
-        <Border DockPanel.Dock="Top" Padding="8,4" Background="{DynamicResource ChromeBrush}"
+        <Border Name="NavigationToolbar" DockPanel.Dock="Top" Padding="8,4" Background="{DynamicResource ChromeBrush}"
+                PointerPressed="OnNavigationToolbarPointerPressed"
                 BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1">
             <Grid Name="NavigationBar" ColumnDefinitions="*,Auto,*">
                 <Menu Name="WindowMenu" Grid.Column="0" VerticalAlignment="Center">
@@ -218,7 +219,6 @@
 
                 <Grid Name="NavigationActions" Grid.Column="2" ColumnDefinitions="Auto,Auto" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" Margin="8,0,6,0">
-                    <Border Width="1" Margin="4,4" Background="{DynamicResource BorderSoftBrush}" />
                     <Button Name="UndoButton" Classes="icon" Click="OnUndoClick" IsEnabled="{Binding CanUndo}"
                             AutomationProperties.Name="{i18n:T '撤销'}"
                             ToolTip.Tip="{i18n:T '编辑：撤销（Ctrl+Z）'}">
@@ -524,6 +524,20 @@
                                         <CheckBox IsChecked="{Binding IsSelected}" HorizontalAlignment="Left"
                                                   VerticalAlignment="Top" Margin="2"
                                                   ToolTip.Tip="{i18n:T '批量操作目标；Ctrl 点选，Shift 连选'}" />
+                                        <Button Classes="dustProgressBadge" IsVisible="{Binding HasPureNegProgress}"
+                                                Click="OnPureNegBadgeClick" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                                Margin="3" Padding="3,2" MinWidth="0" MinHeight="0" CornerRadius="6"
+                                                Background="#B817181A" BorderThickness="0"
+                                                AutomationProperties.Name="{Binding PureNegProgressText}" ToolTip.Tip="{Binding PureNegProgressText}">
+                                            <ctl:DustProgressIcon Data="{StaticResource IcoBrush}" Progress="{Binding PureNegProgress}"
+                                                                  Width="16" Height="16" IsHitTestVisible="False">
+                                                <ctl:DustProgressIcon.Transitions>
+                                                    <Transitions>
+                                                        <DoubleTransition Property="Progress" Duration="0:0:0.3" />
+                                                    </Transitions>
+                                                </ctl:DustProgressIcon.Transitions>
+                                            </ctl:DustProgressIcon>
+                                        </Button>
                                         <!-- Colour and geometry both carry meaning: users can scan the
                                              rail without having to decipher 9 px labels or rely on hue. -->
                                         <Border Classes="frameMarkers" HorizontalAlignment="Right"
@@ -617,7 +631,7 @@
                                     Content="{i18n:T '红外除尘'}"
                                     ToolTip.Tip="{i18n:T '使用 VueScan RGBI DNG 的红外通道检测灰尘；传统银盐黑白胶片不适用。'}" />
                             <!-- Same overlaid download affordance as SmartCastButton: one visible feature entry. -->
-                            <Grid Name="DustDetectEntry">
+                            <Grid Name="DustDetectEntry" ColumnDefinitions="Auto,Auto">
                                 <Button Name="DustDetectBtn" Click="OnPureNegReviewClick"
                                         AutomationProperties.Name="{i18n:T 'PURENeg 自动除尘'}" Padding="7,4">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
@@ -642,6 +656,12 @@
                                     <Border Background="{DynamicResource PanelBrush}" CornerRadius="5" Padding="4" Opacity="0.85">
                                         <ctl:Icon Data="{StaticResource IcoDownload}" />
                                     </Border>
+                                </Button>
+                                <Button Name="PureNegSyncButton" Grid.Column="1" Classes="icon" Margin="3,0,0,0"
+                                        Click="OnPureNegSyncClick"
+                                        AutomationProperties.Name="{i18n:T '同步除尘到所有帧'}"
+                                        ToolTip.Tip="{i18n:T '同步除尘到所有帧'}">
+                                    <ctl:Icon Data="{StaticResource IcoBroadcast}" />
                                 </Button>
                             </Grid>
                             <Border Name="DustViewSelector" Background="{DynamicResource PanelBrush}"
@@ -1060,6 +1080,10 @@
                                         PointerMoved="OnOverlayMoved"
                                         PointerReleased="OnOverlayReleased"
                                         PointerExited="OnOverlayExited">
+                                    <Canvas Name="ManualSplitLayer" IsHitTestVisible="False" />
+                                    <Rectangle Name="CalibrationRegionFrame" IsVisible="False" IsHitTestVisible="False"
+                                               Stroke="{x:Static views:PreviewOverlayStyle.CalibrationRegionBrush}"
+                                               StrokeDashArray="{x:Static views:PreviewOverlayStyle.CalibrationRegionDash}" />
                                     <Rectangle Name="SelRect" IsVisible="False"
                                                Stroke="{x:Static views:PreviewOverlayStyle.MarqueeBrush}"
                                                StrokeThickness="{x:Static views:PreviewOverlayStyle.FrameStrokeThickness}"
@@ -1391,6 +1415,30 @@
                                     </ComboBox>
                                 </Grid>
 
+                                <WrapPanel Margin="0,0,0,8" IsEnabled="{Binding !HasLongTask}">
+                                    <ToggleButton Name="CalibrationRegionBtn" Content="{i18n:T '框选校色区域'}"
+                                                  Click="OnCalibrationRegionClick" IsEnabled="{Binding HasImage}"
+                                                  ToolTip.Tip="{i18n:T '校色区域按相同比例应用到当前卷的每一帧。'}"
+                                                  Margin="0,0,6,0" />
+                                    <CheckBox Content="{i18n:T '虚线'}" IsChecked="{Binding ShowCalibrationRegion, Mode=TwoWay}"
+                                              AutomationProperties.Name="{i18n:T '显示虚线'}" ToolTip.Tip="{i18n:T '显示虚线'}"
+                                              IsEnabled="{Binding HasCalibrationRegion}" VerticalAlignment="Center" />
+                                    <Button Click="OnClearCalibrationRegionClick" Padding="6"
+                                            AutomationProperties.Name="{i18n:T '清除校色区域'}" ToolTip.Tip="{i18n:T '清除校色区域'}"
+                                            IsEnabled="{Binding HasCalibrationRegion}" Margin="3,0,0,0">
+                                        <ctl:Icon Data="{StaticResource IcoClose}" />
+                                    </Button>
+                                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="8,0,0,0"
+                                                ToolTip.Tip="{i18n:T '自动校色框的宽和高以中心为基准缩放。'}">
+                                        <TextBlock Classes="fieldLabel" VerticalAlignment="Center" Text="{i18n:T '自动比例'}" />
+                                        <NumericUpDown Name="AutoCalibrationRegionPercentBox" Width="52" Minimum="10" Maximum="100"
+                                                       Increment="1" ShowButtonSpinner="False" FormatString="0"
+                                                       AutomationProperties.Name="{i18n:T '自动框选比例'}"
+                                                       Value="{Binding AutoCalibrationRegionPercent, Mode=TwoWay}" />
+                                        <TextBlock Classes="fieldLabel" VerticalAlignment="Center" Text="%" />
+                                    </StackPanel>
+                                </WrapPanel>
+
                                 <TextBlock Classes="groupHint" Text="{Binding FilmTypeHint}"
                                            IsVisible="{Binding IsPositiveFilm}" TextWrapping="Wrap" Margin="0,0,0,8" />
 
@@ -1442,8 +1490,25 @@
                                           ToolTip.Tip="{Binding FilmBaseToolTip}">
                                     <StackPanel Spacing="2">
                                         <TextBlock Classes="groupHint" Text="{Binding FilmBaseToolTip}" IsVisible="{Binding IsPositiveFilm}" TextWrapping="Wrap" />
-                                        <ctl:SliderRow Label="D_min" Minimum="-2" Maximum="2" Decimals="3" Increment="0.005" DefaultValue="0"
-                                                       Value="{Binding DMinLevel}" IsVisible="{Binding IsNegativeFilm}" />
+                                        <Grid ColumnDefinitions="*,Auto,32" IsVisible="{Binding IsNegativeFilm}">
+                                            <ctl:SliderRow Label="D_min" Minimum="-2" Maximum="2" Decimals="3" Increment="0.005" DefaultValue="0" HoverKeyStep="0.001"
+                                                           Value="{Binding DMinLevel}" />
+                                            <Button Grid.Column="1" Classes="icon" Margin="2,0,0,0" Command="{Binding SyncDMinCommand}"
+                                                    IsEnabled="{Binding CanSyncDensity}"
+                                                    ToolTip.Tip="{i18n:T '同步 D_min 到整卷'}" AutomationProperties.Name="{i18n:T '同步 D_min 到整卷'}">
+                                                <ctl:Icon Data="{StaticResource IcoBroadcast}" />
+                                            </Button>
+                                            <ToggleButton Grid.Column="2" Classes="icon" Margin="2,0,0,0"
+                                                          IsEnabled="{Binding CanEditDensitySync}" IsChecked="{Binding DensitySyncLocked, Mode=OneWay}"
+                                                          Command="{Binding ToggleDensitySyncLockCommand}"
+                                                          ToolTip.Tip="{i18n:T '锁定本帧 D_min 和 D_max，跳过整卷密度同步'}"
+                                                          AutomationProperties.Name="{i18n:T '锁定本帧 D_min 和 D_max，跳过整卷密度同步'}">
+                                                <Panel>
+                                                    <ctl:Icon Data="{StaticResource IcoLock}" IsVisible="{Binding DensitySyncLocked}" />
+                                                    <ctl:Icon Data="{StaticResource IcoUnlock}" IsVisible="{Binding !DensitySyncLocked}" />
+                                                </Panel>
+                                            </ToggleButton>
+                                        </Grid>
                                         <Grid Classes="pairedActions" ColumnDefinitions="*,*">
                                             <ToggleButton Name="FilmBaseBtn" Grid.Column="0" Classes="sampling" Margin="0,0,3,0"
                                                           Click="OnSampleFilmBaseClick" IsEnabled="{Binding HasImage}">
@@ -1475,9 +1540,9 @@
                                         <Expander Header="{i18n:T '逐通道'}" Theme="{StaticResource SubExpander}" Margin="0,4,0,0"
                                                   IsVisible="{Binding CanEditNegativeChannels}">
                                             <StackPanel Spacing="1">
-                                                <ctl:SliderRow Label="R" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" Value="{Binding DMinR}" TrackBrush="{DynamicResource TrackRBrush}" />
-                                                <ctl:SliderRow Label="G" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" Value="{Binding DMinG}" TrackBrush="{DynamicResource TrackGBrush}" />
-                                                <ctl:SliderRow Label="B" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" Value="{Binding DMinB}" TrackBrush="{DynamicResource TrackBBrush}" />
+                                                <ctl:SliderRow Label="R" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" HoverKeyStep="0.001" Value="{Binding DMinR}" TrackBrush="{DynamicResource TrackRBrush}" />
+                                                <ctl:SliderRow Label="G" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" HoverKeyStep="0.001" Value="{Binding DMinG}" TrackBrush="{DynamicResource TrackGBrush}" />
+                                                <ctl:SliderRow Label="B" Minimum="-2" Maximum="2" Decimals="3" Increment="0.001" DefaultValue="0" HoverKeyStep="0.001" Value="{Binding DMinB}" TrackBrush="{DynamicResource TrackBBrush}" />
                                             </StackPanel>
                                         </Expander>
                                     </StackPanel>
@@ -1488,9 +1553,26 @@
                                           ToolTip.Tip="{Binding DMaxToolTip}">
                                     <StackPanel Spacing="2">
                                         <TextBlock Classes="groupHint" Text="{Binding DMaxToolTip}" IsVisible="{Binding IsPositiveFilm}" TextWrapping="Wrap" />
-                                        <ctl:SliderRow Label="D_max" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.005" DefaultValue="2"
-                                                       Value="{Binding DMaxLevel}" IsVisible="{Binding IsNegativeFilm}"
-                                                       ToolTip.Tip="{i18n:T 'Cineon 亮端映射：改变高光反差和亮端位置，保持三通道色彩比例。需要整体提亮请使用 Display 曝光。'}" />
+                                        <Grid ColumnDefinitions="*,Auto,32" IsVisible="{Binding IsNegativeFilm}">
+                                            <ctl:SliderRow Label="D_max" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.005" DefaultValue="2" HoverKeyStep="0.001"
+                                                           Value="{Binding DMaxLevel}"
+                                                           ToolTip.Tip="{i18n:T 'Cineon 亮端映射：改变高光反差和亮端位置，保持三通道色彩比例。需要整体提亮请使用 Display 曝光。'}" />
+                                            <Button Grid.Column="1" Classes="icon" Margin="2,0,0,0" Command="{Binding SyncDMaxCommand}"
+                                                    IsEnabled="{Binding CanSyncDensity}"
+                                                    ToolTip.Tip="{i18n:T '同步 D_max 到整卷'}" AutomationProperties.Name="{i18n:T '同步 D_max 到整卷'}">
+                                                <ctl:Icon Data="{StaticResource IcoBroadcast}" />
+                                            </Button>
+                                            <ToggleButton Grid.Column="2" Classes="icon" Margin="2,0,0,0"
+                                                          IsEnabled="{Binding CanEditDensitySync}" IsChecked="{Binding DensitySyncLocked, Mode=OneWay}"
+                                                          Command="{Binding ToggleDensitySyncLockCommand}"
+                                                          ToolTip.Tip="{i18n:T '锁定本帧 D_min 和 D_max，跳过整卷密度同步'}"
+                                                          AutomationProperties.Name="{i18n:T '锁定本帧 D_min 和 D_max，跳过整卷密度同步'}">
+                                                <Panel>
+                                                    <ctl:Icon Data="{StaticResource IcoLock}" IsVisible="{Binding DensitySyncLocked}" />
+                                                    <ctl:Icon Data="{StaticResource IcoUnlock}" IsVisible="{Binding !DensitySyncLocked}" />
+                                                </Panel>
+                                            </ToggleButton>
+                                        </Grid>
                                         <Grid Classes="pairedActions" ColumnDefinitions="*,*">
                                             <ToggleButton Name="DMaxBtn" Grid.Column="0" Classes="sampling" Margin="0,0,3,0"
                                                           Click="OnSampleDMaxClick" IsEnabled="{Binding HasImage}">
@@ -1518,9 +1600,9 @@
                                         <Expander Header="{i18n:T '逐通道'}" Theme="{StaticResource SubExpander}" Margin="0,4,0,0"
                                                   IsVisible="{Binding CanUseDeepWb}">
                                             <StackPanel Spacing="1">
-                                                <ctl:SliderRow Label="R" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" Value="{Binding DMaxR}" TrackBrush="{DynamicResource TrackRBrush}" ToolTip.Tip="{i18n:T '高级：单独改变红色亮端，会改变高光色偏。'}" />
-                                                <ctl:SliderRow Label="G" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" Value="{Binding DMaxG}" TrackBrush="{DynamicResource TrackGBrush}" ToolTip.Tip="{i18n:T '高级：单独改变绿色亮端，会改变高光色偏。'}" />
-                                                <ctl:SliderRow Label="B" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" Value="{Binding DMaxB}" TrackBrush="{DynamicResource TrackBBrush}" ToolTip.Tip="{i18n:T '高级：单独改变蓝色亮端，会改变高光色偏。'}" />
+                                                <ctl:SliderRow Label="R" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" HoverKeyStep="0.001" Value="{Binding DMaxR}" TrackBrush="{DynamicResource TrackRBrush}" ToolTip.Tip="{i18n:T '高级：单独改变红色亮端，会改变高光色偏。'}" />
+                                                <ctl:SliderRow Label="G" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" HoverKeyStep="0.001" Value="{Binding DMaxG}" TrackBrush="{DynamicResource TrackGBrush}" ToolTip.Tip="{i18n:T '高级：单独改变绿色亮端，会改变高光色偏。'}" />
+                                                <ctl:SliderRow Label="B" Minimum="0.3" Maximum="4" Decimals="3" Increment="0.001" DefaultValue="2" HoverKeyStep="0.001" Value="{Binding DMaxB}" TrackBrush="{DynamicResource TrackBBrush}" ToolTip.Tip="{i18n:T '高级：单独改变蓝色亮端，会改变高光色偏。'}" />
                                             </StackPanel>
                                         </Expander>
                                     </StackPanel>
@@ -1600,6 +1682,11 @@
                             </Grid>
                         </TabItem.Header>
                         <Border Classes="finishingStage">
+                            <Border.Styles>
+                                <Style Selector="ctl|SliderRow">
+                                    <Setter Property="HoverKeyStep" Value="0.01" />
+                                </Style>
+                            </Border.Styles>
                             <StackPanel Spacing="0" Margin="16,4,16,12">
                                 <StackPanel Spacing="1" Margin="0,0,0,8">
                                     <ctl:SliderRow Label="{i18n:T '曝光'}" IsVisible="{Binding IsNegativeFilm}" Minimum="-3" Maximum="3" Decimals="2" Increment="0.1" DefaultValue="0" Value="{Binding ExposureEv}" Bipolar="True" TrackBrush="{DynamicResource TrackLumBrush}"
@@ -1617,7 +1704,7 @@
                                           ToolTip.Tip="{Binding ColourAdjustmentHint}">
                                     <StackPanel Spacing="1">
                                         <Grid ColumnDefinitions="*,Auto">
-                                            <ctl:SliderRow Grid.Column="0" Label="{i18n:T '色温'}" Minimum="-250" Maximum="250" Decimals="0" Increment="1" DefaultValue="0" Value="{Binding Temp}" Bipolar="True" TrackBrush="{DynamicResource TrackTempBrush}" />
+                                            <ctl:SliderRow Grid.Column="0" Label="{i18n:T '色温'}" Minimum="-250" Maximum="250" Decimals="2" Increment="1" HoverKeyStep="1" DefaultValue="0" Value="{Binding Temp}" Bipolar="True" TrackBrush="{DynamicResource TrackTempBrush}" />
                                             <!-- The eyedropper sets BOTH sliders, so it sits on the
                                                  pair rather than on either one; it is anchored to
                                                  the first row for the same reason the levels
@@ -1628,7 +1715,7 @@
                                                 <ctl:Icon Data="{StaticResource IcoMarquee}" />
                                             </ToggleButton>
                                         </Grid>
-                                        <ctl:SliderRow Label="{i18n:T '色调'}" Minimum="-250" Maximum="250" Decimals="0" Increment="1" DefaultValue="0" Value="{Binding Tint}" Bipolar="True" TrackBrush="{DynamicResource TrackTintBrush}" />
+                                        <ctl:SliderRow Label="{i18n:T '色调'}" Minimum="-250" Maximum="250" Decimals="2" Increment="1" HoverKeyStep="1" DefaultValue="0" Value="{Binding Tint}" Bipolar="True" TrackBrush="{DynamicResource TrackTintBrush}" />
                                     </StackPanel>
                                 </Expander>
 
@@ -1862,6 +1949,30 @@
                                                 <Button Content="{i18n:T '取消识别'}" Click="OnCancelAutoCropClick" IsVisible="{Binding IsAutoCropping}" />
                                             </StackPanel>
                                         </Expander>
+                                    </StackPanel>
+                                </Expander>
+                                <Expander Header="{i18n:T '切分'}" IsExpanded="True" Margin="0,8,0,0">
+                                    <StackPanel Spacing="6">
+                                        <ToggleButton Name="ManualSplitBtn" Classes="sampling" HorizontalAlignment="Stretch"
+                                                      Content="{i18n:T '切分'}" Click="OnManualSplitClick"
+                                                      IsEnabled="{Binding CanManualSplit}"
+                                                      ToolTip.Tip="{i18n:T '默认放置竖向切分线，按 Shift 切换方向。'}" />
+                                        <Grid ColumnDefinitions="*,1.5*,*" Classes="pairedActions">
+                                            <Button Name="AutoManualSplitBtn" Content="{i18n:T '自动'}" Click="OnAutoManualSplitClick"
+                                                    IsEnabled="{Binding CanManualSplit}" HorizontalAlignment="Stretch"
+                                                    ToolTip.Tip="{i18n:T '识别横向和竖向的片基与扫描边框，回车应用。'}" />
+                                            <Button Name="AutoSplitRollBtn" Grid.Column="1" Margin="6,0,0,0"
+                                                    Content="{i18n:T '整卷自动'}" Click="OnAutoSplitRollClick"
+                                                    IsEnabled="{Binding CanManualSplit}" HorizontalAlignment="Stretch"
+                                                    ToolTip.Tip="{i18n:T '为本卷每张原帧分别识别片基与扫描边框并应用切分。'}" />
+                                            <Button Name="ClearManualSplitBtn" Grid.Column="2" Margin="6,0,0,0"
+                                                    Content="{i18n:T '清除'}" Click="OnClearManualSplitClick"
+                                                    IsEnabled="{Binding CanManualSplit}" HorizontalAlignment="Stretch"
+                                                    ToolTip.Tip="{i18n:T '清除本帧的切分线，或撤销已应用的切分并恢复原帧。'}" />
+                                        </Grid>
+                                        <Button Content="{Binding ManualSplitSyncLabel}" Click="OnSyncManualSplitClick"
+                                                IsEnabled="{Binding CanSyncManualSplit}" HorizontalAlignment="Stretch"
+                                                ToolTip.Tip="{i18n:T '先按回车应用本帧切分。同步会替换目标帧已有的切分，并在各帧切分前的底片上应用本帧的切线。'}" />
                                     </StackPanel>
                                 </Expander>
                             </StackPanel>

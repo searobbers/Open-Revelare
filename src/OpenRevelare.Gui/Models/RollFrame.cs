@@ -25,7 +25,8 @@ public sealed partial class RollFrame : ObservableObject
     public bool IsVirtual { get; }
 
     /// <summary>Film-strip caption: the file name, marked when this is a virtual copy.</summary>
-    public string Label => IsVirtual ? FileName + Loc.T(" · 副本") : FileName;
+    public string Label => Params.ManualSplitParentId is not null ? FileName + Loc.T(" · 切分")
+        : IsVirtual ? FileName + Loc.T(" · 副本") : FileName;
 
     /// <summary>Re-resolve <see cref="Label"/> after a language switch — the 副本 marker is the
     /// only translated part of it, and it sits in the film strip for as long as the roll is open.
@@ -33,6 +34,7 @@ public sealed partial class RollFrame : ObservableObject
     public void RefreshText()
     {
         OnPropertyChanged(nameof(Label));
+        OnPropertyChanged(nameof(PureNegProgressText));
     }
 
     /// <summary>Per-frame parameters — the single source of truth for this frame's edit.</summary>
@@ -91,6 +93,14 @@ public sealed partial class RollFrame : ObservableObject
 
     [ObservableProperty] private bool _isSelected;   // ticked in the film strip → paste target
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPureNegProgress), nameof(PureNegProgressText))]
+    private double _pureNegProgress = -1;
+
+    public bool HasPureNegProgress => PureNegProgress >= 0;
+    public string PureNegProgressText => PureNegProgress >= 100
+        ? Loc.T("PURE Neg 除尘检测完成") : Loc.F($"PURE Neg 除尘 {Math.Max(0, PureNegProgress):F0}%");
+
     public RollFrame(string path, bool isVirtual = false)
     {
         Path = path;
@@ -107,8 +117,11 @@ public sealed partial class RollFrame : ObservableObject
     /// flat scene meant re-doing the whole Display stage first.
     /// </summary>
     public static RollFrame MakeVirtualCopy(RollFrame parent)
-        // Thumbnail left null so the strip renders it from this copy's own params.
-        => new(parent.Path, isVirtual: true) { Params = parent.Params.Clone(), SourceFingerprint = parent.SourceFingerprint };
+    {
+        FrameParams parameters = parent.Params.Clone();
+        if (parameters.ManualSplitParentId is null) parameters.ManualSplit = null;
+        return new(parent.Path, isVirtual: true) { Params = parameters, SourceFingerprint = parent.SourceFingerprint };
+    }
 
     /// <summary>Reset every Stage-2 (SceneBase) field of <paramref name="p"/> to its neutral default.</summary>
     public static void ResetScene(FrameParams p)

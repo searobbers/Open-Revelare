@@ -19,6 +19,25 @@ public sealed class CroppedFlipTests
     // Compare the actual stored pipeline geometry with a mirror of the finished crop. Checking
     // only flags/rectangles misses the noncommutativity of reflection and straighten rotation.
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Mirroring_crop_with_half_pixel_edges_keeps_the_same_pixels(bool horizontal)
+    {
+        var source = new ImageBuffer(81, 61);
+        for (int i = 0; i < source.Data.Length; i++) source.Data[i] = (float)i / source.Data.Length;
+        var p = new FrameParams { CropRect = (10.5 / 81, 8.5 / 61, 45d / 81, 33d / 61) };
+        using var vm = new MainViewModel();
+        Load(vm, p);
+        var expected = Geometry.ApplyOrientation(Render(source, p), 0, horizontal, !horizontal);
+        if (horizontal) vm.FlipHorizontal(); else vm.FlipVertical();
+        var flipped = Stored(vm);
+        var actual = Render(source, flipped);
+        Assert.Equal((expected.Width, expected.Height), (actual.Width, actual.Height));
+        Assert.Equal(expected.Data, actual.Data);
+        Assert.Equal((actual.Width, actual.Height), RegionRender.DisplayedSize(source.Width, source.Height, flipped));
+    }
+
+    [Theory]
     [MemberData(nameof(Cases))]
     public void Flip_mirrors_the_finished_crop_pixel_for_pixel(int turns, bool mirrored, bool horizontal, double angle)
     {
@@ -105,7 +124,7 @@ public sealed class CroppedFlipTests
     private static ImageBuffer Render(ImageBuffer source, FrameParams p)
     {
         var pixels = Geometry.ApplyRotation(Geometry.ApplyOrientation(source, p.QuarterTurns, p.FlipH, p.FlipV), p.Rotation);
-        return p.CropRect is { } r ? Geometry.ApplyCrop(pixels, r) : pixels;
+        return p.CropRect is { } r ? Geometry.ApplyCrop(pixels, r, p.FlipH, p.FlipV) : pixels;
     }
     private static ImageBuffer Pixels()
     {

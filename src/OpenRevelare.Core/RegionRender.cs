@@ -53,10 +53,7 @@ public static class RegionRender
         if ((((cal.QuarterTurns % 4) + 4) % 4) % 2 == 1) (w, h) = (h, w);
         if (cal.CropRect is { } r)
         {
-            int x0 = Math.Max(0, (int)Math.Round(r.X * w));
-            int y0 = Math.Max(0, (int)Math.Round(r.Y * h));
-            int x1 = Math.Min(w, (int)Math.Round((r.X + r.W) * w));
-            int y1 = Math.Min(h, (int)Math.Round((r.Y + r.H) * h));
+            var (x0, y0, x1, y1) = Geometry.CropPixelBounds(w, h, r, cal.FlipH, cal.FlipV);
             w = Math.Max(1, x1 - x0);
             h = Math.Max(1, y1 - y0);
         }
@@ -681,7 +678,8 @@ public static class RegionRender
     private static (int X, int Y) CropOrigin(int ow, int oh, FrameParams cal)
     {
         if (cal.CropRect is not { } r) return (0, 0);
-        return (Math.Max(0, (int)Math.Round(r.X * ow)), Math.Max(0, (int)Math.Round(r.Y * oh)));
+        var (x, y, _, _) = Geometry.CropPixelBounds(ow, oh, r, cal.FlipH, cal.FlipV);
+        return (x, y);
     }
 
     /// <summary>The rotation's output→input map — the same expression

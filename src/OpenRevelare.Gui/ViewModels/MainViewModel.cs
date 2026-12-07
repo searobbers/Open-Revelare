@@ -131,18 +131,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>The margin box actually decoded for the current frame, in SOURCE-FILE coordinates,
-    /// or null when <see cref="_previewLinear"/> is a plain whole-file preview. Paired with
-    /// <see cref="_previewFrameRect"/>, which locates the frame inside it.</summary>
+    /// or null when <see cref="_previewLinear"/> is a plain whole-file preview.</summary>
     private (double X, double Y, double W, double H)? _previewMargin;
-
-    /// <summary>
-    /// Where the frame sits inside <see cref="_previewLinear"/>, normalised against that buffer, or
-    /// null when the buffer is not a margin decode.
-    ///
-    /// This is what the pipeline's crop stage must use in place of the stored rect: the stored rect
-    /// is normalised against the WHOLE scan, and the buffer on hand is a small window onto it.
-    /// </summary>
-    private (double X, double Y, double W, double H)? _previewFrameRect;
 
     /// <summary>
     /// Expand a frame's rect by <see cref="SplitMargin"/> on each side, clamped to the file.
@@ -200,10 +190,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         p = p.Clone();
         p.DustSpots = DustSpotsRelativeTo(p.DustSpots, _previewMargin.Value);
         p.AutomaticDustMask = p.AutomaticDustMask?.RelativeTo(_previewMargin.Value);
-        if (p.CropRect is null && _previewFrameRect is null) return p;
-        // Oriented to match the pixels: ApplyCrop runs AFTER orientation, and _previewFrameRect is
-        // measured in the raw file's axes.
-        p.CropRect = _cropEditing ? null : OrientRect(_previewFrameRect, p);
+        if (p.CropRect is { } crop)
+            p.CropRect = Relative(crop, OrientRect(_previewMargin, p)!.Value);
         return p;
     }
 
@@ -316,7 +304,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // (OnCurrentFrameChanged), and the idle autosave or the close (BuildProjectData). Nothing
         // looks wrong at the time — the tool is open, so the preview is uncropped anyway — and the
         // loss only shows on the next open.
-        frame.Params = LiveParams.ForStorage(BuildParams(), _cropEditing, _cropRect);
+        FrameParams stored = LiveParams.ForStorage(BuildParams(), _cropEditing, _cropRect);
+        stored.ManualSplit = frame.Params.ManualSplit;
+        stored.ManualSplitParentId = frame.Params.ManualSplitParentId;
+        frame.Params = stored;
     }
 
     /// <summary>
@@ -331,6 +322,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     private (double X, double Y, double W, double H)? SplitRectOf(RollFrame frame)
     {
+        // Manual cuts are in the finished geometry. Decode the whole shared source so lens
+        // correction and straightening still use the same centre and scale as the original.
+        if (frame.Params.ManualSplitParentId is not null) return null;
         if (!_splitPaths.Contains(frame.Path)) return null;
         // The current frame's crop lives in _cropRect and is only written back to Params when the
         // frame is left, so a crop the user just committed is not in Params yet — the resync that
@@ -380,7 +374,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void RefreshSplitPaths()
     {
         _splitPaths.Clear();
-        foreach (var group in Frames.GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase))
+        foreach (var group in Frames.Where(f => f.Params.ManualSplitParentId is null)
+                     .GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase))
         {
             if (group.Count() < 2) continue;
             // Virtual copies of a WHOLE frame share every pixel and must keep sharing one cache
@@ -785,11 +780,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(CanEditLensCorrection))]
     [NotifyPropertyChangedFor(nameof(CanAutoCrop))]
     [NotifyPropertyChangedFor(nameof(CanSyncReferenceCrop))]
+    [NotifyPropertyChangedFor(nameof(CanManualSplit), nameof(CanSyncManualSplit))]
+    [NotifyPropertyChangedFor(nameof(CanEditDensitySync), nameof(CanSyncDensity))]
     private bool _isBusy;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanEditLensCorrection))]
     [NotifyPropertyChangedFor(nameof(CanAutoCrop))]
     [NotifyPropertyChangedFor(nameof(CanSyncReferenceCrop))]
+    [NotifyPropertyChangedFor(nameof(CanManualSplit), nameof(CanSyncManualSplit))]
+    [NotifyPropertyChangedFor(nameof(CanEditDensitySync), nameof(CanSyncDensity))]
     private bool _hasImage;
     [ObservableProperty] private string _fileName = "";
     [ObservableProperty] private HistogramData? _histogram;   // RGB histogram of the rendered positive
@@ -807,10 +806,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private CancellationTokenSource? _thumbCts;
     private CancellationTokenSource? _warmCts;   // roll warm-up; must outlive thumbnail restarts
 
-    /// <summary>True once the open roll's warm-up has walked every frame — i.e. the tile cache is
-    /// as complete as it is ever going to get. Reopening a roll starts this over at false: tiles
-    /// live in RAM only, so an untouched old project still decodes from scratch. The cover writer
-    /// reads this to know whether a redraw would be a downgrade (see <see cref="MayWriteCover"/>).</summary>
+    /// <summary>True once the open roll's warm-up has walked every frame.</summary>
     private bool _rollWarm;
 
     /// <summary>Raised after a frame's params load into the UI, so the view can sync the curve editor.</summary>
@@ -840,7 +836,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // own it lets the incoming roll's first frame be overwritten with the old roll's controls.
         if (_prevFrame is not null && HasImage && !_restoring && _paramsLoaded)
         {
-            CommitUndo();   // flush any pending edit on the outgoing frame
+            CommitUndo(_prevFrame);   // the selection has changed, but the controls still belong to the outgoing frame
             CommitLiveParams(_prevFrame);
             RefreshThumbnail(_prevFrame);
         }
@@ -854,7 +850,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
 
     // ══ Undo / redo (full-roll snapshots, coalesced) ════════════════════════════
     private sealed record RollSnapshot(RollFrame[] Frames, FrameParams[] Params, bool[] Selection,
-        int Index, bool LccEnabled, ImageBuffer? LccField, string? LccPath);
+        int Index, bool LccEnabled, ImageBuffer? LccField, string? LccPath,
+        (double X, double Y, double W, double H)? CalibrationRegion, int? AutoCalibrationRegionPercent);
     private readonly List<RollSnapshot> _undo = new();
     private readonly List<RollSnapshot> _redo = new();
     private RollSnapshot? _committed;
@@ -866,20 +863,24 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _canRedo;
 
     /// <summary>Snapshot every frame's params (folding current UI into the current frame) + index.</summary>
-    private RollSnapshot CaptureSnapshot()
+    private RollSnapshot CaptureSnapshot(RollFrame? liveFrame = null)
     {
-        CommitLiveParams(CurrentFrame);
+        liveFrame ??= CurrentFrame;
+        CommitLiveParams(liveFrame);
         var arr = new FrameParams[Frames.Count];
         for (int i = 0; i < Frames.Count; i++) arr[i] = Frames[i].Params.Clone();
         return new RollSnapshot(Frames.ToArray(), arr, Frames.Select(f => f.IsSelected).ToArray(),
-            CurrentFrame is null ? 0 : Frames.IndexOf(CurrentFrame), LccEnabled, _lccFlatField, _lccSourcePath);
+            liveFrame is null ? 0 : Frames.IndexOf(liveFrame), LccEnabled, _lccFlatField, _lccSourcePath,
+            _rollCalibrationRegion, _appliedAutoCalibrationRegionPercent);
     }
 
     /// <summary>Establish the current state as the undo baseline (no history entry).</summary>
-    private void SetUndoBaseline()
+    private void SetUndoBaseline() => SetUndoBaselineForFrame(CurrentFrame);
+
+    private void SetUndoBaselineForFrame(RollFrame? liveFrame)
     {
         _undoCts?.Cancel();
-        _committed = CaptureSnapshot();
+        _committed = CaptureSnapshot(liveFrame);
         _committedVersion = _editVersion;
     }
 
@@ -895,15 +896,15 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>Deposit the previous committed state as one undo step (if the roll changed).</summary>
-    private void CommitUndo()
+    private void CommitUndo(RollFrame? liveFrame = null)
     {
         if (_restoring) return;
-        if (_committed is null) { SetUndoBaseline(); return; }
+        if (_committed is null) { SetUndoBaselineForFrame(liveFrame ?? CurrentFrame); return; }
         if (_editVersion == _committedVersion) return;
         _undo.Add(_committed);
         if (_undo.Count > UndoDepth) _undo.RemoveAt(0);
         _redo.Clear();
-        _committed = CaptureSnapshot();
+        _committed = CaptureSnapshot(liveFrame);
         _committedVersion = _editVersion;
         UpdateUndoState();
     }
@@ -936,6 +937,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _restoring = true;
         try
         {
+            if (_rollCalibrationRegion != snap.CalibrationRegion || _appliedAutoCalibrationRegionPercent != snap.AutoCalibrationRegionPercent)
+            {
+                CancelRollAnalysis();
+                RestoreCalibrationRegion(snap.CalibrationRegion, snap.AutoCalibrationRegionPercent);
+            }
             bool structureChanged = !Frames.SequenceEqual(snap.Frames);
             if (structureChanged)
             {
@@ -952,13 +958,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 finally { _reordering = false; }
                 _prevFrame = null;
                 _paramsLoaded = false;
-                RefreshSplitPaths();
             }
             for (int i = 0; i < snap.Params.Length && i < Frames.Count; i++)
             {
                 Frames[i].Params = snap.Params[i].Clone();
                 Frames[i].IsSelected = snap.Selection[i];
             }
+            if (structureChanged) RefreshSplitPaths();
             int idx = Math.Clamp(snap.Index, 0, Math.Max(0, Frames.Count - 1));
             _lccFlatField = snap.LccField;
             _lccSourcePath = snap.LccPath;
@@ -1324,7 +1330,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // while the crop tool is open it is no crop at all. Deriving it independently here is how
         // the mask and the picture drift apart.
         if (ForPreview(BuildParams()).CropRect is { } rect)
-            flags = Geometry.ApplyCrop(flags, rect);
+            flags = Geometry.ApplyCrop(flags, rect, _flipH, _flipV);
 
         var shaped = new bool[flags.PixelCount];
         for (int p = 0; p < shaped.Length; p++) shaped[p] = flags.Data[p * 3] > 0.5f;
@@ -1370,7 +1376,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (p.Rotation != 0.0)
             flags = Geometry.ApplyRotation(flags, p.Rotation, fill: 0f);
         if (p.CropRect is { } crop)
-            flags = Geometry.ApplyCrop(flags, crop);
+            flags = Geometry.ApplyCrop(flags, crop, p.FlipH, p.FlipV);
 
         var rgba = new byte[checked(flags.PixelCount * 4)];
         for (int i = 0; i < flags.PixelCount; i++)
@@ -1755,19 +1761,23 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public void RotateCw()
     {
         _sprocketOverlayDirty = true;
+        if (CurrentCalibrationRegionInFile() is { } region) _frameCalibrationRegion = RotateCropCw(region);
         _quarterTurns = (_quarterTurns + (Mirrored ? 3 : 1)) & 3;
         if (_cropRect is { } c) _cropRect = RotateCropCw(c);
         StatusText = OrientationStatus(Loc.T("顺时针 90°"));
-        ScheduleRender();
+        OnPropertyChanged(nameof(VisibleCalibrationRegion));
+        if (!ResyncSplitPreview()) ScheduleRender();
     }
 
     public void RotateCcw()
     {
         _sprocketOverlayDirty = true;
+        if (CurrentCalibrationRegionInFile() is { } region) _frameCalibrationRegion = RotateCropCcw(region);
         _quarterTurns = (_quarterTurns + (Mirrored ? 1 : 3)) & 3;
         if (_cropRect is { } c) _cropRect = RotateCropCcw(c);
         StatusText = OrientationStatus(Loc.T("逆时针 90°"));
-        ScheduleRender();
+        OnPropertyChanged(nameof(VisibleCalibrationRegion));
+        if (!ResyncSplitPreview()) ScheduleRender();
     }
 
     public void FlipHorizontal() => FlipHorizontal(null);
@@ -1787,6 +1797,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         var storedDraft = draft is { } d ? FromDisplay(d) : ((double X, double Y, double W, double H)?)null;
         (double X, double Y, double W, double H) Mirror((double X, double Y, double W, double H) r)
             => horizontal ? FlipCropH(r) : FlipCropV(r);
+        if (CurrentCalibrationRegionInFile() is { } region) _frameCalibrationRegion = Mirror(region);
         _sprocketOverlayDirty = true;
         if (horizontal) _flipH = !_flipH; else _flipV = !_flipV;
         if (_cropRect is { } c) _cropRect = Mirror(c);
@@ -1799,7 +1810,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         finally { _suppressRender = wasSuppressed; }
         var mirroredDraft = storedDraft is { } r ? ToDisplay(Mirror(r)) : null;
         StatusText = OrientationStatus(Loc.T(horizontal ? "水平翻转" : "竖直翻转"));
-        ScheduleRender();
+        OnPropertyChanged(nameof(VisibleCalibrationRegion));
+        if (!ResyncSplitPreview()) ScheduleRender();
         return mirroredDraft;
     }
     /// <summary>
@@ -1871,6 +1883,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             _sprocketOverlayDirty = true;
             _cropEditing = value;
             OnPropertyChanged(nameof(CropFrameSize));   // the space the rect is normalised against
+            OnPropertyChanged(nameof(VisibleCalibrationRegion));
             ScheduleRender();
         }
     }
@@ -1888,7 +1901,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (CurrentFrame is not { } f || !_splitPaths.Contains(f.Path)) return false;
         var pre = SplitCropOf(f);
         string want = PreviewKey(f.Path, pre);
-        if (want == _previewKey) return false;
+        if (want == _previewKey) { _regionReloadToken++; return false; }
         _ = ReloadRegionAsync(f, pre, want);
         return true;
     }
@@ -1896,6 +1909,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>The preview-cache key <see cref="_previewLinear"/> was loaded under, so a resync can
     /// tell whether the buffer on hand is already the right region.</summary>
     private string? _previewKey;
+    private int _regionReloadToken;
     private SourceStamp? _previewStamp;
 
     private bool EnsureCurrentPreviewSource()
@@ -1920,40 +1934,33 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                                          (double X, double Y, double W, double H)? pre, string key)
     {
         int tok = _switchToken;
+        int reload = ++_regionReloadToken;
         try
         {
             PreviewCache.Entry entry = await PreviewAsync(frame.Path, pre);
-            if (tok != _switchToken) return;
-            AdoptPreview(frame, entry, pre, key);
+            if (tok != _switchToken || reload != _regionReloadToken) return;
+            AdoptPreview(entry, pre, key, frame.Path);
             ProtectNearbyPreviews(frame);
             _renderCts?.Cancel();            // a drag's downsample belongs to the old buffer
             _dragSmall = null;
             OnPropertyChanged(nameof(CropFrameSize));
+            OnPropertyChanged(nameof(VisibleCalibrationRegion));
             ScheduleRender();
         }
-        catch (Exception ex) { if (tok == _switchToken) ReportRenderFailure(ex); }
+        catch (Exception ex) { if (tok == _switchToken && reload == _regionReloadToken) ReportRenderFailure(ex); }
     }
 
-    /// <summary>
-    /// Install a decoded preview as the current one, recording which region of the file it is.
-    ///
-    /// The frame's position INSIDE the margin box is computed here, once, rather than re-derived at
-    /// each render: the margin is clamped at the file edges, so the first and last frame of a strip
-    /// are not centred in their box and no fixed inset describes them.
-    /// </summary>
-    private void AdoptPreview(RollFrame frame, PreviewCache.Entry entry,
-                              (double X, double Y, double W, double H)? margin, string key)
+    /// <summary>Install a decoded preview and its source-file window.</summary>
+    private void AdoptPreview(PreviewCache.Entry entry,
+                              (double X, double Y, double W, double H)? margin, string key, string path)
     {
         entry.Source?.RequireCurrent();
         _sprocketOverlayDirty = true;
         _previewWorking = entry.Working;
         _previewStamp = entry.Source;
-        _calibrationInfoFramePath = frame.Path;
+        _calibrationInfoFramePath = path;
         NotifyCalibrationInfo();
         _previewMargin = margin;
-        _previewFrameRect = margin is { } box && SplitRectOf(frame) is { } rect
-                                ? Relative(rect, box)
-                                : null;
         _previewKey = key;
     }
 
@@ -2021,7 +2028,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public void SetCrop((double X, double Y, double W, double H) rect)
     {
         _sprocketOverlayDirty = true;
-        _cropRect = FromDisplay(rect);
+        var crop = FromDisplay(rect);
+        if (crop != _cropRect) _frameCalibrationRegion = CurrentCalibrationRegionInFile();
+        _cropRect = crop;
+        OnPropertyChanged(nameof(VisibleCalibrationRegion));
         ClearAutoCropReviewAfterManualEdit();
         OnPropertyChanged(nameof(CanSyncReferenceCrop));
         var s = _cropRect.Value;
@@ -2033,7 +2043,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public void ClearCrop()
     {
         _sprocketOverlayDirty = true;
+        if (_cropRect.HasValue) _frameCalibrationRegion = CurrentCalibrationRegionInFile();
         _cropRect = null;
+        OnPropertyChanged(nameof(VisibleCalibrationRegion));
         ClearAutoCropReviewAfterManualEdit();
         OnPropertyChanged(nameof(CanSyncReferenceCrop));
         StatusText = Loc.T("已清除裁切");
@@ -2333,6 +2345,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         TBase = TBaseArr(),
         DMinPerChannel = DMinPerChannel,
         DMaxPerChannel = DMaxPerChannel,
+        DensitySyncLocked = DensitySyncLocked,
         // Stage 2 — 色温/色调 → geomean-1 gains; 黑/白场 → levels
         WbGains = WbMath.TempTintToGains(Temp, Tint),
         ExposureEv = ExposureEv,
@@ -2358,6 +2371,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         AutoCropReviewReason = _autoCropReviewReason,
         AutoCropRecovery = _autoCropRecovery,
         CropRect = _cropEditing ? null : _cropRect,
+        CalibrationRegion = _frameCalibrationRegion,
         // Not suppressed with the crop above: the cell is where this frame's negative sits in the
         // strip, which does not stop being true while the crop tool is open.
         SplitCell = _splitCell,
@@ -2474,7 +2488,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (p.Rotation != 0.0)
             img = Geometry.ApplyRotation(img, p.Rotation);
         if (p.CropRect is { } c)
-            img = Geometry.ApplyCrop(img, c);
+            img = Geometry.ApplyCrop(img, c, p.FlipH, p.FlipV);
         return img;
     }
 
@@ -2876,16 +2890,14 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private void ClearGreyCard() => GreyCardText = "";
 
     /// <summary>
-    /// Seed a suggested threshold on import, but leave mask filling off until the user opts in.
-    /// A bright histogram population alone cannot prove that a scan contains sprocket holes.
-    /// Automatic calibration still derives its own statistics mask independently of this toggle.
+    /// Refine the import mask threshold and pass the measured cut to optional roll calibration.
     /// </summary>
     public async Task PrepareImportedRollAsync()
     {
         if (Frames.Count == 0) return;
-        // Manual import promises no automatic measurements, including this full-resolution pass.
-        SprocketEnabled = false;
-        if (!_cfgAutoInvert || IsPositiveFilm) { StartRollWarmUp(); return; }
+        bool autoInvert = _cfgAutoInvert;
+        bool enableMask = Settings.Current.EnableSprocketMaskOnImport;
+        if (IsPositiveFilm || (!autoInvert && !enableMask)) { StartRollWarmUp(); return; }
 
         RollFrame[] importedFrames = Frames.ToArray();
         var progressOwner = new object();
@@ -2897,7 +2909,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _autoInvertCts = cts;
         bool warmupStarted = false;
         int warmupQueued = 0;
-        bool overlap = BoardCutAnalysis.CanOverlapPreviews(ImageIo.PreviewWorkers,
+        bool overlap = autoInvert && BoardCutAnalysis.CanOverlapPreviews(ImageIo.PreviewWorkers,
             SystemMemory.TryGetAvailableBytes(out long free) ? free : null);
         void PreviewReady()
         {
@@ -2930,12 +2942,33 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             cts.Token.ThrowIfCancellationRequested();
             if (!Frames.SequenceEqual(importedFrames)) return;
 
-            SprocketThreshold = threshold ?? 0.9;
-            foreach (RollFrame f in Frames)
+            // The new-roll preference was applied before the first preview. An inconclusive
+            // detection must leave that choice and the default threshold in place.
+            if (threshold is { } suggestedThreshold)
             {
-                f.Params.SprocketEnabled = false;
-                f.Params.SprocketThreshold = SprocketThreshold;
+                foreach (RollFrame f in importedFrames) f.Params.SprocketThreshold = suggestedThreshold;
+                if (_paramsLoaded)
+                {
+                    bool wasConfigLoad = _configLoad;
+                    _configLoad = true;
+                    try { SprocketThreshold = suggestedThreshold; }
+                    finally { _configLoad = wasConfigLoad; }
+                    UpdateSprocketOverlay();
+                }
+                MarkRollDirty();
             }
+
+            if (!autoInvert)
+            {
+                if (threshold.HasValue && importedFrames.Any(frame => frame.Params.SprocketEnabled))
+                {
+                    foreach (RollFrame f in importedFrames) SetThumbnail(f, null);
+                    RestartThumbnails();
+                }
+                StartRollWarmUp();
+                return;
+            }
+
             // On the staged path, let each analysis decode also produce its thumbnails.
             // Two whole-roll walks can outrun one another and evict still-needed previews.
             if (!warmupStarted)
@@ -2944,8 +2977,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 WarmupProgress = "";
                 _rollWarm = false;
             }
-            AutoInvertOnImportRun(new BoardCutResult(threshold), warmPreviews: !warmupStarted);
-            UpdateSprocketOverlay();
+            _ = AutoInvertRollAsync(new BoardCutResult(threshold), warmPreviews: !warmupStarted);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
         catch (Exception ex)
@@ -2966,22 +2998,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// The import-time run of <see cref="AutoInvertRollAsync"/>, gated on the import dialog's
-    /// checkbox (<see cref="ImportConfig.AutoInvert"/>).
-    ///
-    /// Unchecked means NOTHING is measured — not even the film base. The roll opens on pipeline
-    /// defaults and every value is the user's to set. An earlier version still auto-detected the
-    /// base here on the theory that a roll with no base at all is useless, but that makes the
-    /// checkbox lie: someone who unticks "自动整卷分析去色罩" is saying they intend to calibrate
-    /// this roll by hand, and silently seeding t_base both overwrites the starting point they
-    /// wanted and hides that anything happened.
-    /// </summary>
-    private void AutoInvertOnImportRun(BoardCutResult measuredBoardCut, bool warmPreviews)
-    {
-        if (_cfgAutoInvert && !IsPositiveFilm) _ = AutoInvertRollAsync(measuredBoardCut, warmPreviews);
-    }
-
-    /// <summary>
     /// This import's auto-inversion choice, taken from the import dialog's checkbox.
     ///
     /// Held as a field because the decision is made in <see cref="LoadRollWithConfigAsync"/> but
@@ -2991,7 +3007,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </summary>
     private bool _cfgAutoInvert = true;
 
-    /// <summary>Estimate T_base excluding the light-board (given the sprocket threshold) → all frames.</summary>
+    /// <summary>Estimate the current frame’s D_min after excluding the light board.</summary>
     /// <param name="useMode">
     /// True → measure the base as the brightest dense luma MODE
     /// (<see cref="FilmBase.EstimateTBaseByMode"/>), which is what the auto chain wants: on a
@@ -3001,7 +3017,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// </param>
     /// <returns>True if a base was estimated; false if the estimator rejected the frame.</returns>
     private bool AutoFilmBaseFromRoll(double? sprocketThreshold, bool useMode = false,
-                                      bool broadcastToRoll = true)
+                                      bool rollAnalysis = false)
     {
         if (_previewLinear is null) return false;
         bool ok = false;
@@ -3012,9 +3028,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             // Path A: t_base must live in the DECOUPLED domain (the pipeline decouples BEFORE
             // dividing by t_base). Sample values from the decoupled negative; masks stay on the raw
             // (its luma is where the sprocket threshold was calibrated). Mirrors Python's valueImages.
-            ImageBuffer? dec = Stage1Source(_previewLinear);
-            ImageBuffer? values = ReferenceEquals(dec, _previewLinear) ? null : dec;
-            var (tb, physicalCandidate) = EstimateFrameBase(_previewLinear, values, sprocketThreshold,
+            ImageBuffer mask = _previewLinear;
+            ImageBuffer dec = Stage1Source(mask) ?? mask;
+            // Keep the rebate available to the film-base estimator, as with a composition crop.
+            ImageBuffer? values = ReferenceEquals(dec, mask) ? null : dec;
+            var (tb, physicalCandidate) = EstimateFrameBase(mask, values, sprocketThreshold,
                 useMode, allowNeutralCarrier: Monochrome || IsPositiveFilm);
             // A POSITIVE's white end is the brightest material in the frame — the picture's own
             // highlight or the light table. The base estimators above were written for a negative,
@@ -3029,7 +3047,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 // frame of a roll saw the same lamp through them. This has to be measured on the
                 // UNCROPPED preview — a 3:2 crop cuts the holes off entirely — which is why it
                 // reads `values` (the whole frame after Stage 1) rather than AutoRegionStage1().
-                ImageBuffer whiteSource = values ?? _previewLinear;
+                ImageBuffer whiteSource = dec;
                 if (FilmBase.EstimateWhiteEndFromPerforations(new[] { whiteSource }) is { } holeWhite)
                 {
                     tb = holeWhite;
@@ -3048,14 +3066,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             }
             // 片基/透光端的绝对密度进 D_min；TBase 保持中性 1,1,1（参考点是完全透光）。
             DMinPerChannel = TBaseToDensity(tb);
-            // Only broadcast to the whole roll when invoked from the roll-wide chain. Per-frame
-            // buttons (自动黑点/自动白点, 自动单张) pass broadcastToRoll: false so the other frames keep
-            // whatever they already hold — overwriting their d_min is the bug those callers fix.
-            if (broadcastToRoll)
-            {
-                double[] dmin = DMinPerChannel;
-                foreach (RollFrame f in Frames) f.Params.DMinPerChannel = (double[])dmin.Clone();
-            }
             _filmBaseSampled = true;
             _whiteEndFromPerforations = whiteFromPerforations;
             ok = true;
@@ -3072,10 +3082,10 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 // confidence wording. Keep the provisional message only while the roll pass is
                 // actually going to replace this first-frame answer with pooled evidence.
                 FilmBaseText = whiteFromPerforations
-                    ? (broadcastToRoll
+                    ? (rollAnalysis
                         ? Loc.T("白端：齿孔透光 · 整卷分析完成后给出置信度")
                         : "")
-                    : broadcastToRoll
+                    : rollAnalysis
                         ? IsPositiveFilm
                             ? Loc.T("白端：当前帧透光高光候选 · 整卷分析完成后给出置信度")
                             : Monochrome
@@ -3101,15 +3111,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         catch (Exception ex)
         {
             StatusText = (IsPositiveFilm ? Loc.T("自动正片白端检测失败：") : Loc.T("自动片基检测失败：")) + ex.Message;
-        }
-        // When broadcasting, every frame just took new d_min so all thumbnails are stale — drop
-        // them before restarting. Otherwise DecodeThumbnailsAsync skips frames that still show
-        // stale thumbnails. For per-frame calls only the current frame's thumbnail needs refresh;
-        // the caller handles that.
-        if (ok && broadcastToRoll)
-        {
-            foreach (RollFrame f in Frames) SetThumbnail(f, null);
-            RestartThumbnails();
         }
         return ok;
     }
@@ -3273,7 +3274,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         (double X, double Y, double W, double H)? box = isCurrent ? _previewMargin : SplitCropOf(frame);
         (double X, double Y, double W, double H)? crop = isCurrent
             ? AutoCrop
-            : box is { } b && SplitRectOf(frame) is { } rect ? Relative(rect, b) : frame.Params.CropRect;
+            : RawCompositionCrop(frame.Params, box);
+        if (HasCalibrationRegion)
+        {
+            FrameParams p = isCurrent ? CalibrationParams() : SetCalibrationSampling(frame.Params.Clone(), frame.Params.CropRect);
+            crop = CalibrationRawCrop(p, box) ?? crop;
+        }
 
         string path = frame.Path;
         ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
@@ -3322,7 +3328,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 // that is allowed to be full resolution, and a 190 MP Flextight strip is 2.3 GB of
                 // float — on an 8 GB machine, with the thumbnail warm-up decoding alongside, it is
                 // exactly the allocation that fails. Letting it escape does not merely lose the cut:
-                // it escapes through PrepareImportedRollAsync BEFORE AutoInvertOnImportRun is reached,
+                // it escapes through PrepareImportedRollAsync before the calibration runs,
                 // so the whole auto chain never starts and the roll sits on pipeline defaults
                 // (t_base 1, D_min 0, D_max 2 — a blown-white negative) with nothing to say why.
                 // The preview answer is second best; no answer at all was the bug.
@@ -3416,7 +3422,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// no separate wb_high or scalar D-max left — DMaxPerChannel is both the measured white end and
     /// the highlight colour balance.
     ///
-    /// Runs on import, from <see cref="AutoInvertOnImportRun"/>, and on demand from the 自动（整卷）
+    /// Runs on import, from <see cref="PrepareImportedRollAsync"/>, and on demand from the 自动（整卷）
     /// button via <see cref="AutoInvertRollCommandAsync"/>. Every step it performs is also its own
     /// button in the 整卷校准 panel, so the chain button IS a second way to do the same thing —
     /// that redundancy is the point: the individual buttons document the physics, while the chain
@@ -3513,44 +3519,40 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             if (ReferenceEquals(_autoInvertCts, cts)) _autoInvertCts = null;
             return;
         }
-        if (!AutoFilmBaseFromRoll(cut, useMode: true))
-        {
-            if (ReferenceEquals(_autoInvertCts, cts)) _autoInvertCts = null;
-            return;   // AutoFilmBaseFromRoll already reported why; a base-less chain is meaningless
-        }
-
-        _suppressRender = true;
+        (double[] Min, double[] Max)? lockedEndpoints = DensitySyncLocked ? (DMinPerChannel, DMaxPerChannel) : null;
+        double[] provisionalMin, provisionalMax;
         try
         {
-            // Neutral start: both level sliders are OFFSETS from the untouched endpoints, so
-            // neutral is 0 for each. The highlight endpoint needs no such reset — AutoDetectDMax
-            // overwrites all three channels of it outright.
-            // LEVELS ARE LEFT NEUTRAL — the display rendering already places both ends.
-            // CineonToDisplay normalises the film base at code 95 to display black and rolls the
-            // latitude above 685 off toward white, so the picture arrives with its endpoints
-            // already set. Measuring percentiles off that render and stretching them to 0..1
-            // re-does the black end (a no-op now — the base reads 0.000, so the black slider
-            // always solved to 0) and OVERRIDES the white end, pushing the highlights the shoulder
-            // just rolled off back up against the clip. Same objection as under a print-film cube,
-            // whose toe and shoulder are its look: a rendering that has placed its own ends should
-            // not then be renormalised. The 自动色阶 button stays available for a scan that really
-            // does need it.
+            if (!AutoFilmBaseFromRoll(cut, useMode: true, rollAnalysis: true))
+            {
+                if (ReferenceEquals(_autoInvertCts, cts)) _autoInvertCts = null;
+                return;
+            }
+
+            _suppressRender = true;
+            // The Cineon display transform places the endpoints. Keep Display levels neutral
+            // and reuse the board threshold for the current frame's highlight measurement.
             Black = 0.0; White = 0.0;
-            // Reuse the full-resolution board measurement made above. Measuring it again here
-            // decoded the same three roll samples a second time before highlight detection even
-            // began; on a 60 MP roll that was the longest part of the provisional pass and also
-            // doubled its transient decoder pressure.
             AutoDetectDMax(cut);
+            provisionalMin = DMinPerChannel;
+            provisionalMax = DMaxPerChannel;
         }
-        finally { _suppressRender = false; }
-
-        if (ct.IsCancellationRequested)
+        finally
         {
-            if (ReferenceEquals(_autoInvertCts, cts)) _autoInvertCts = null;
-            return;
+            _suppressRender = true;
+            try
+            {
+                if (lockedEndpoints is { } locked)
+                {
+                    DMinPerChannel = locked.Min;
+                    DMaxPerChannel = locked.Max;
+                }
+            }
+            finally { _suppressRender = false; }
         }
 
-        ApplyAutoChainToRoll();
+        ct.ThrowIfCancellationRequested();
+        ApplyAutoChainToRoll(provisionalMin, provisionalMax);
         ScheduleRender();
         // Thumbnails are already stale at this point — every frame just took the current frame's
         // parameters — so drop them now rather than only at the end of stage 2. Otherwise the
@@ -3565,7 +3567,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (frames.Count <= 1)
         {
             if (warmPreviews) _rollWarm = true;
-            FinishAutoInvert(cts);
+            FinishAutoInvert(cts, provisionalMin, provisionalMax);
             return;
         }
 
@@ -3574,15 +3576,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // it. Raised here rather than at the top of the method because a single-frame roll (the
         // early return above) never has a provisional stage to warn about.
         RollAnalysisPending = true;
+        CommitLiveParams(CurrentFrame);
 
         try
         {
             // Vote once per source crop. Copies share its decoded pixels, while each
             // thumbnail uses the copy's own framing and grade.
             int start = Math.Max(0, CurrentFrame is { } cur ? frames.IndexOf(cur) : 0);
-            var order = new List<(int RollIndex, string Path,
-                (double X, double Y, double W, double H)? Pre, RollFrame Frame, string Key)>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var order = new List<(int RollIndex, string Path, (double X, double Y, double W, double H)? Pre,
+                (double X, double Y, double W, double H)? Crop, string Key)>();
+            var seen = new HashSet<(string Key, (double X, double Y, double W, double H)? Region,
+                (double X, double Y, double W, double H)? ManualCrop)>();
+            FrameParams stage1Params = BuildParams();
             var thumbnailTargets = warmPreviews ? new Dictionary<string, List<RollFrame>>(StringComparer.OrdinalIgnoreCase) : null;
             var analysisSources = new SourceSnapshot(frames.Select(f => f.Path)
                 .Concat(_calRgbPaths ?? Array.Empty<string>())
@@ -3593,7 +3598,13 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 RollFrame f = frames[rollIndex];
                 var pre = SplitCropOf(f);
                 string key = PreviewKey(f.Path, pre);
-                if (seen.Add(key)) order.Add((rollIndex, f.Path, pre, f, key));
+                FrameParams p = f.Params;
+                var selection = HasCalibrationRegion
+                    ? CalibrationRawCrop(SetCalibrationSampling(p.Clone(), p.CropRect), pre) : null;
+                var crop = selection ?? RawCompositionCrop(p, pre);
+                if (crop is { W: >= 0.999, H: >= 0.999 }) crop = null;
+                if (seen.Add((key, selection, p.ManualSplitParentId.HasValue ? p.CropRect : null)))
+                    order.Add((rollIndex, f.Path, pre, crop, key));
                 if (thumbnailTargets is not null)
                 {
                     if (!thumbnailTargets.TryGetValue(key, out var targets)) thumbnailTargets[key] = targets = [];
@@ -3617,6 +3628,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             var pipelineVersion = _colorPipelineVersion;
             var inputAssumption = _tiffInputAssumption;
             var batches = DecodeBatchPlan.Create(order, item => item.Path);
+            var warmed = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
             await Parallel.ForEachAsync(batches, new ParallelOptions
             {
                 CancellationToken = ct,
@@ -3636,7 +3648,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 for (int j = 0; j < batch.Length; j++)
                 {
                     token.ThrowIfCancellationRequested();
-                    var (rollIndex, path, pre, frame, key) = batch[j];
+                    var (rollIndex, path, pre, crop, key) = batch[j];
                     WorkingFrame working;
                     try { working = (batchEntries is not null ? batchEntries[j] : await PreviewAsync(path, pre, pipelineVersion, inputAssumption).WaitAsync(token)).Working; }
                     catch (OperationCanceledException) { throw; }
@@ -3657,7 +3669,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                         continue;
                     }
 
-                    if (thumbnailTargets is not null)
+                    if (thumbnailTargets is not null && warmed.TryAdd(key, 0))
                     {
                         await PublishWarmThumbnailsAsync(working, thumbnailTargets[key], pre, token);
                         token.ThrowIfCancellationRequested();
@@ -3674,9 +3686,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     // margin box, so the frame's own rect is relative to that box, not to the file.
                     // Un-oriented throughout: this is the raw sampling domain, before the geometry
                     // stage, which is the same domain AutoRegion works in.
-                    var stored = UnorientRect(frame.Params.CropRect, frame.Params);
-                    var crop = pre is { } box && stored is { } inner ? Relative(inner, box) : stored;
-                    if (crop is { } c && (c.W >= 0.999 && c.H >= 0.999)) crop = null;
 
                     // Same two-buffer contract the single-frame path uses: masks key off the RAW
                     // luma (where the board cut is calibrated), values come from the Stage-1
@@ -3685,8 +3694,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     // Stage 1 runs on the FULL buffer and the crop is applied AFTER, exactly as
                     // AutoRegionStage1 does: vignette correction is radial about the frame centre, so
                     // correcting an already-cropped buffer would centre the falloff on the wrong point.
-                    ImageBuffer? dec = Stage1Source(raw);
-                    ImageBuffer val = ReferenceEquals(dec, raw) || dec is null ? raw : dec;
+                    ImageBuffer val = Stage1Source(raw, stage1Params);
 
                     // The UNCROPPED buffer is kept alongside the cropped one, because t_base is the
                     // one measurement that must NOT see the crop.
@@ -3875,33 +3883,22 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             analysisSources.RequireCurrent();
             CalibrationSources.RequireCurrent(BuildParams());
 
+            // Prefer the per-channel estimate, then the densest-frame fallback. For slides,
+            // a physical black reference at the perforations takes precedence over both.
+            double[]? rollHighlight = rollDMaxPerCh ?? rollWbHigh;
+            if (IsPositiveFilm && edgeBlackSpan is not null)
+                rollHighlight = AddDMin(edgeBlackSpan, dMin);
+            double[] dMax = rollHighlight is not null
+                ? DensityEndpoints.SharedSpanEndpoints(rollHighlight, dMin, IsPositiveFilm)
+                : DensitySyncLocked ? provisionalMax : DMaxPerChannel;
             _suppressRender = true;
             try
             {
-                // 片基的绝对密度就是黑端本身。
-                DMinPerChannel = dMin;
-
-                // The highlight endpoint, from whichever measurement is available. Both estimators
-                // return the same quantity — three densities against the base, made absolute
-                // above — so there is nothing to reconcile and no second field left to contradict
-                // them. The per-channel D-max detector is preferred: it picks the frame the roll
-                // agrees on, where AutoWbHighFromRoll takes the single densest frame's highlight.
-                double[]? rollHighlight = rollDMaxPerCh ?? rollWbHigh;
-                // The physical black reference wins when the perforation band provided one: the
-                // unexposed edge IS D_max, while the scene detector can be dragged by frame gaps
-                // and the black surround. edgeBlackSpan is relative to the white end, the same
-                // unit rollDMaxPerCh already is.
-                if (IsPositiveFilm && edgeBlackSpan is not null)
-                    rollHighlight = AddDMin(edgeBlackSpan, dMin);
-                if (rollHighlight is not null)
-                    // 正片没有色罩：颜色只由白端（透明片基）承担，黑端只定深度。见
-                    // DensityEndpoints.SharedSpanEndpoints —— 逐个通道的反差会把片边/染料
-                    // 的差异当成色偏，实测能整张偏蓝。
-                    DMaxPerChannel = DensityEndpoints.SharedSpanEndpoints(rollHighlight, dMin, IsPositiveFilm);
-                // The detector's endpoints ARE the placement — both the channels' relative spans
-                // (the colour balance) and where the picture sits.
-                // Levels stay neutral — the display rendering has already placed both ends; see
-                // the note in AutoInvertRollAsync's stage 1.
+                if (!DensitySyncLocked)
+                {
+                    DMinPerChannel = dMin;
+                    DMaxPerChannel = dMax;
+                }
                 Black = 0.0; White = 0.0;
             }
             finally { _suppressRender = false; }
@@ -3922,8 +3919,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 HighlightConfidenceText = blackFromPerforations
                     ? Loc.T("黑端：片边未曝光黑（整卷）")
                     : HighlightConfidenceText + Loc.T(" · 片边黑未检出（画面暗部）");
-            ApplyAutoChainToRoll();
-            FinishAutoInvert(cts, masks.Count, failed, failReason);
+            ApplyAutoChainToRoll(dMin, dMax);
+            FinishAutoInvert(cts, dMin, dMax, masks.Count, failed, failReason);
         }
         // Both failure paths clear the notice as well as the progress line. A cancelled or failed
         // analysis is exactly the case where "正在分析" must stop being displayed: the roll is
@@ -3959,6 +3956,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         CancelAutoCrop();
         _frameAutoBatch?.Cancel();
+        _autoSplitBatch?.Cancel();
         _autoInvertCts?.Cancel();
         _autoInvertCts = null;
         _rollProgressOwner = null;
@@ -3980,24 +3978,23 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// Only the four values the chain sets are written. Anything else a frame carries — crop,
     /// rotation, per-frame Stage-2 grading — is left alone.
     /// </summary>
-    private void ApplyAutoChainToRoll()
+    private void ApplyAutoChainToRoll(double[] dMin, double[] dMax)
     {
-        double[] tb = TBaseArr(), dmc = DMaxPerChannel, dmn = DMinPerChannel;
+        double[] tb = TBaseArr();
         double black = WbMath.BlackSliderToPoint(Black), white = WbMath.WhiteSliderToPoint(White);
         foreach (RollFrame f in Frames)
         {
             f.Params.TBase = (double[])tb.Clone();
             // Roll-uniform: the endpoints were measured across the roll, so a single flat-lit
             // frame is not normalised on its own.
-            f.Params.DMaxPerChannel = (double[])dmc.Clone();
-            f.Params.DMinPerChannel = (double[])dmn.Clone();
+            if (!f.Params.DensitySyncLocked)
+            {
+                f.Params.DMaxPerChannel = (double[])dMax.Clone();
+                f.Params.DMinPerChannel = (double[])dMin.Clone();
+            }
             f.Params.BlackPoint = black;
             f.Params.WhitePoint = white;
         }
-        // The current frame's params are rebuilt from the sliders on switch anyway, but the loop
-        // above has just overwritten them with the same values, so nothing is lost either way —
-        // including when CommitLiveParams declines because a frame switch is still in flight, in
-        // which case the loop's direct write is already the whole answer for that frame.
         CommitLiveParams(CurrentFrame);
 
         // The loop above mutated every OTHER frame's params directly, and nothing else notices
@@ -4085,7 +4082,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void FinishAutoInvert(CancellationTokenSource owner, int voted = 1, int failed = 0,
+    private void FinishAutoInvert(CancellationTokenSource owner, double[] dMin, double[] dMax, int voted = 1, int failed = 0,
                                   string? failReason = null)
     {
         _legacyCalibration = false;
@@ -4099,8 +4096,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             ? Loc.F($"{voted} 帧参与，{failed} 帧解码失败：{failReason}")
             : Loc.F($"{voted} 帧参与");
         StatusText = (IsPositiveFilm
-            ? Loc.F($"正片整卷校准完成（{voteText}）· 白端 {DMinR:F3}, {DMinG:F3}, {DMinB:F3} · 黑端 {DMaxR:F3}, {DMaxG:F3}, {DMaxB:F3}")
-            : Loc.F($"整卷去色罩完成（{voteText}）· 黑端（片基密度）{DMinR:F3}, {DMinG:F3}, {DMinB:F3} · 亮端 {DMaxR:F3}, {DMaxG:F3}, {DMaxB:F3}"))
+            ? Loc.F($"正片整卷校准完成（{voteText}）· 白端 {dMin[0]:F3}, {dMin[1]:F3}, {dMin[2]:F3} · 黑端 {dMax[0]:F3}, {dMax[1]:F3}, {dMax[2]:F3}")
+            : Loc.F($"整卷去色罩完成（{voteText}）· 黑端（片基密度）{dMin[0]:F3}, {dMin[1]:F3}, {dMin[2]:F3} · 亮端 {dMax[0]:F3}, {dMax[1]:F3}, {dMax[2]:F3}"))
                    + (string.IsNullOrEmpty(FilmBaseText) ? "" : " · " + FilmBaseText)
                    + (string.IsNullOrEmpty(HighlightConfidenceText) ? "" : " · " + HighlightConfidenceText);
         ScheduleRender();
@@ -4117,18 +4114,31 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// The crop that isolates the kept picture inside <see cref="_previewLinear"/>.
     ///
     /// On a split frame the buffer is the margin box, so the frame sits at
-    /// <see cref="_previewFrameRect"/> within it — the stored rect describes the whole scan and
+    /// a relative rect within it — the stored rect describes the whole scan and
     /// would select a sliver, skewing every auto-detection on a split scan. NOT oriented: the
     /// callers work in the raw sampling domain, before the geometry stage.
     /// </summary>
     private (double X, double Y, double W, double H)? AutoCrop
-        => _previewMargin is not null ? _previewFrameRect : _cropRect;
+        => RawCompositionCrop(CalibrationParams(), _previewMargin);
+
+    private static (double X, double Y, double W, double H)? RawCompositionCrop(FrameParams p,
+        (double X, double Y, double W, double H)? decodeBox)
+    {
+        var crop = UnorientRect(p.CropRect, p);
+        return decodeBox is { } box && crop is { } region ? Relative(region, box) : crop;
+    }
 
     /// <summary>The RAW preview restricted to the current crop (else the whole frame) — auto-detections
     /// analyse only the kept picture so sprockets / film edges / borders don't skew D-max or WB.
     /// This is the MASK domain; for measured values use <see cref="AutoRegionStage1"/>.</summary>
-    private ImageBuffer? AutoRegion()
-        => _previewLinear is { } prev && AutoCrop is { } c ? Geometry.ApplyCrop(prev, c) : _previewLinear;
+    private ImageBuffer? AutoRegion() => _previewLinear is { } raw ? RestrictAutoRegion(raw) : null;
+
+    private ImageBuffer RestrictAutoRegion(ImageBuffer raw)
+    {
+        FrameParams p = CalibrationParams();
+        return CalibrationCrop(p, _previewMargin) is { } region ? CropCalibrationSample(raw, p, region)
+            : AutoCrop is { } crop ? Geometry.ApplyCrop(raw, crop) : raw;
+    }
 
     /// <summary>The same region in the Stage-1 sampling domain (decoupled under Path A). The
     /// photometric chain runs on the FULL preview before cropping — vignette is radial about the
@@ -4136,7 +4146,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     private ImageBuffer? AutoRegionStage1()
     {
         if (Stage1Source(_previewLinear) is not { } s) return null;
-        return AutoCrop is { } c ? Geometry.ApplyCrop(s, c) : s;
+        return RestrictAutoRegion(s);
     }
 
     /// <summary>
@@ -4160,14 +4170,17 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (IsPositiveFilm) return;
         _blackEndFromPerforations = false;
-        ImageBuffer? src = AutoRegionStage1();
-        if (src is null) return;
+        if (_previewLinear is not { } raw || Stage1Source(raw) is not { } stage1) return;
+        FrameParams p = CalibrationParams();
+        var rawCrop = CalibrationRawCrop(p, _previewMargin) ?? RawCompositionCrop(p, _previewMargin);
+        ImageBuffer mask = rawCrop is { } selection ? Geometry.ApplyCrop(raw, selection) : raw;
+        ImageBuffer src = ReferenceEquals(raw, stage1) ? mask
+            : rawCrop is { } area ? Geometry.ApplyCrop(stage1, area) : stage1;
         // 估计器按当前黑端归一化（参考 = 10^−D_min），在跨度上测量，结果加回 D_min——见下。
         //
         // Masked on the RAW region: both valleys are calibrated on raw luma. Without this the
         // light board and — far more damaging — the opaque blocking card sit inside the
         // percentile, and the card, being denser than any exposed area, simply becomes D-max.
-        ImageBuffer? mask = AutoRegion();
         // BOTH ends, not just the scalar.
         //
         // The scalar is the output RANGE — where white lands. The white END is the per-channel
@@ -4193,9 +4206,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         double[] dMin = DMinPerChannel;
         // The physical black reference, measured on the UNCROPPED preview: a 3:2 crop removes the
         // perforation band. Failure is allowed and means the scene estimator below decides.
-        ImageBuffer full = Stage1Source(_previewLinear) ?? _previewLinear!;
         double[]? edgeBlackSpan = IsPositiveFilm
-            ? FilmBase.EstimateBlackSpanFromPerforations(new[] { full })
+            ? FilmBase.EstimateBlackSpanFromPerforations(new[] { HasCalibrationRegion ? src : Stage1Source(_previewLinear) ?? src })
             : null;
         bool blackFromPerforations = edgeBlackSpan is not null;
         _blackEndFromPerforations = blackFromPerforations;
@@ -4283,7 +4295,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             double? cut = AutoBoardCut();
             committed = SingleFrameAutoTransaction.Run(
                 () => baseMeasured = AutoFilmBaseFromRoll(
-                    cut, useMode: true, broadcastToRoll: false),
+                    cut, useMode: true),
                 () =>
                 {
                     // Neutral start, for the reasons given in AutoInvertRollAsync: stale levels
@@ -4395,7 +4407,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     {
         if (IsPositiveFilm) return;
         if (_previewLinear is null) return;
-        if (!AutoFilmBaseFromRoll(AutoBoardCut(), useMode: true, broadcastToRoll: false)) return;
+        if (!AutoFilmBaseFromRoll(AutoBoardCut(), useMode: true)) return;
         CommitLiveParams(CurrentFrame);
         MarkRollDirty();
         if (CurrentFrame is not null) { SetThumbnail(CurrentFrame, null); RestartThumbnails(); }
@@ -4528,7 +4540,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         // AutoCrop, not _cropRect: this renders _previewLinear, which on a split frame is the
         // margin box, and the stored rect would have the net judge a sliver of the negative.
         // Oriented, because ProcessFrame crops after the geometry stage.
-        CropRect = OrientRect(AutoCrop, new FrameParams
+        CropRect = CalibrationCrop(CalibrationParams(), _previewMargin) ?? OrientRect(AutoCrop, new FrameParams
         {
             QuarterTurns = _quarterTurns, FlipH = _flipH, FlipV = _flipV,
         }),
@@ -4948,9 +4960,12 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (_previewWorking is null) return;
         FrameParams p = BuildParams();
         p.BlackPoint = 0.0; p.WhitePoint = 1.0;   // measure the positive WITHOUT the current levels
+        var region = CalibrationCrop(CalibrationParams(), _previewMargin);
+        p = ForPreview(p);
+        if (region is { } selection) p.CropRect = selection;
         ImageBuffer pos = Pipeline.Render(
             _previewWorking,
-            ForPreview(p),
+            p,
             _colorPipelineVersion,
             ColorManagement).Pixels;
         // The mask is built on the RAW frame (where the valleys are calibrated) but indexes the
@@ -5138,6 +5153,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         DisposeScopeSubscriptions();
         CancelAutoCrop();
         _frameAutoBatch?.Cancel();
+        _autoSplitBatch?.Cancel();
         CancelPreviewWarmup();
         _preparedPreviews.Clear();
         _filmPreviews.Clear();
@@ -5217,9 +5233,11 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// covers on disk, so a pending edit has to have landed before it is read back.</summary>
     public async Task EnterLibraryAsync()
     {
+        if (_roll is { } roll && (!SheetStore.Exists(roll.Id) || !File.Exists(SheetStore.PreviewPathFor(roll.Id))))
+            MarkSheetDirty();
         await FlushRollAsync();
-        await Library.RefreshAsync();
         IsLibraryMode = true;
+        await Library.RefreshAsync();
     }
 
     /// <summary>Back to editing. Refuses when there is nothing open — an empty editing view with
@@ -5240,13 +5258,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         _sheetDirty = true;
         _autoSave.MarkDirty();
     }
-
-    /// <summary>
-    /// The printed look or page proportion changed (印样窗口). Redraws the OPEN roll's cover; the other
-    /// rolls' covers keep the look they were saved with until those rolls are next opened —
-    /// re-covering the whole catalog would mean decoding every roll in it.
-    /// </summary>
-    public void OnSheetLayoutChanged() => MarkSheetDirty();
 
     /// <summary>Only the cover needs redrawing (more frames finished decoding).</summary>
     private void MarkSheetDirty()
@@ -5282,6 +5293,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         if (_roll is null) return;
         _roll.RollNumber = Notes.RollNumber;
         _roll.FilmStock = Notes.FilmStock;
+        _roll.FilmStockSource = Catalog.FilmStockReference.From(Notes.Canister);
         _roll.CameraBody = Notes.CameraBody;
         _roll.DevDate = Notes.DevDate;
         _roll.FilmIso = Notes.FilmIso;
@@ -5319,6 +5331,8 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                     : null,
                 LccPath = _lccSourcePath,
                 LccEnabled = LccEnabled,
+                CalibrationRegion = _rollCalibrationRegion,
+                AutoCalibrationRegionPercent = _appliedAutoCalibrationRegionPercent,
                 BaseCalibration = _calibrationDiagnosticsRollWide && _rollBaseCalibration is { } bc
                     ? bc with { TBase = (double[])bc.TBase.Clone() }
                     : null,
@@ -5329,7 +5343,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 CameraBody = Notes.CameraBody, FilmStock = Notes.FilmStock, FilmIso = Notes.FilmIso,
                 RollNumber = Notes.RollNumber, DevLab = Notes.DevLab, DevProcess = Notes.DevProcess,
                 DevDate = Notes.DevDate, Location = Notes.Location, RollNote = Notes.RollNote,
-                Format = Notes.Format,
+                Format = Notes.Format, Canister = Notes.Canister,
             },
         };
         foreach (RollFrame f in Frames)
@@ -5347,7 +5361,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     /// <summary>Persist whatever went stale: the project file, the cover sheet, or both.</summary>
     private async Task AutoSaveAsync()
     {
-        if (_roll is null || Frames.Count == 0) return;
+        if (_roll is not { } roll || Frames.Count == 0) return;
 
         if (_rollDirty)
         {
@@ -5373,12 +5387,18 @@ public partial class MainViewModel : ViewModelBase, IDisposable
             SetSaveState(_rollDirty ? ProjectSaveState.Pending : ProjectSaveState.Saved);
         }
 
-        if (_sheetDirty)
+        // The warm-up queues a fresh save when the previews are ready. Until then keep the
+        // cover pending so returning to the library early does not consume the request.
+        if (_sheetDirty && _rollWarm)
         {
             _sheetDirty = false;
-            // A cover is never worth failing the save over — but a silent failure means the roll
-            // list quietly shows nothing, so say what happened.
-            try { if (!await UpdateRollSheetAsync()) _sheetDirty = true; }   // refused → retry when warm
+            try
+            {
+                // An edit or cache reset can invalidate an in-flight render. Re-arm the save
+                // timer so the card also recovers when the user stays in the library.
+                if (!await UpdateRollSheetAsync(roll) && !_disposed && ReferenceEquals(_roll, roll))
+                    MarkSheetDirty();
+            }
             catch (Exception ex)
             {
                 _sheetDirty = true;
@@ -5386,154 +5406,6 @@ public partial class MainViewModel : ViewModelBase, IDisposable
                 Console.Error.WriteLine("[sheet] " + ex);
             }
         }
-    }
-
-    /// <summary>
-    /// Redraw the roll's cover contact sheet from the cached tiles and store it.
-    ///
-    /// Every frame is re-rendered, not just the edited one: a tile is ~320 px, so the whole roll
-    /// costs a few milliseconds per frame on a worker, and tracking which cell went stale would
-    /// buy nothing but a way to get it wrong. What must NOT happen here is a decode — hence tiles
-    /// rather than <see cref="BuildContactThumbsAsync"/>, which walks the roll through
-    /// <see cref="PreviewAsync"/> and re-decodes anything the preview cache has since evicted.
-    ///
-    /// Frames still waiting on their first decode get a flat placeholder cell; the warm-up marks
-    /// the sheet dirty again as they land, so the cover completes itself.
-    ///
-    /// Returns false when the redraw was refused as a downgrade (see <see cref="MayWriteCover"/>) —
-    /// the caller has to leave the sheet dirty so it is tried again once the roll is warm.
-    /// </summary>
-    private async Task<bool> UpdateRollSheetAsync()
-    {
-        var sources = new SourceSnapshot(Frames.Select(f => f.Path));
-        if (BuildSheetCells() is not { } snapshot) return false;
-        string rollId = _roll!.Id;
-        if (!MayWriteCover(rollId)) return false;
-        var opt = new SheetComposer.Options
-        {
-            Style = Settings.Current.SheetStyle, Aspect = Settings.Current.SheetAspect,
-            Orientation = Settings.Current.SheetOrientation,
-        };
-
-        ColorPipelineVersion pipelineVersion = _colorPipelineVersion;
-        List<ImageBuffer>? thumbs = await Task.Run(() => RenderSheetCells(snapshot.Cells, snapshot.Generation, pipelineVersion));
-        if (thumbs is null) return false;
-        SheetComposer.Grid grid = await Task.Run(() => SheetComposer.BuildGrid(thumbs, SheetLong(thumbs, opt), opt));
-        if (snapshot.Generation != _tiles.Generation) return false;
-        using RenderTargetBitmap composed = SheetComposer.Compose(grid, Notes, opt);   // UI thread
-        ImageBuffer sheet = SheetComposer.ToBuffer(composed);
-
-        sources.RequireCurrent();
-        await Task.Run(() => SheetStore.Save(rollId, sheet));
-        return true;
-    }
-
-    /// <summary>The same redraw, start to finish on the calling (UI) thread — for window close,
-    /// where there is no time left to hop threads. ~150 ms for a 36-frame roll, which is the cost
-    /// of not leaving yesterday's cover on the wall after an edit.</summary>
-    private bool UpdateRollSheetNow()
-    {
-        if (BuildSheetCells() is not { } snapshot) return false;
-        if (!MayWriteCover(_roll!.Id)) return false;
-        var opt = new SheetComposer.Options
-        {
-            Style = Settings.Current.SheetStyle, Aspect = Settings.Current.SheetAspect,
-            Orientation = Settings.Current.SheetOrientation,
-        };
-        List<ImageBuffer>? thumbs = RenderSheetCells(snapshot.Cells, snapshot.Generation, _colorPipelineVersion);
-        if (thumbs is null) return false;
-        SheetComposer.Grid grid = SheetComposer.BuildGrid(thumbs, SheetLong(thumbs, opt), opt);
-        using RenderTargetBitmap composed = SheetComposer.Compose(grid, Notes, opt);
-        SheetStore.Save(_roll!.Id, SheetComposer.ToBuffer(composed));
-        return true;
-    }
-
-    /// <summary>
-    /// A cover drawn while the roll is still decoding is full of placeholder cells. That is fine
-    /// for a roll that has no cover yet — a fresh import fills its card in progressively — but it
-    /// must never REPLACE a finished cover: reopening an untouched old project re-decodes the whole
-    /// roll (tiles are session-local), and stepping back into 图库 during those seconds used to flush a
-    /// half-empty sheet over the good one, blanking the bottom of the card.
-    ///
-    /// Refusing here costs nothing: the warm-up marks the sheet dirty when it finishes, so an edit
-    /// made mid-decode still reaches the cover — just at the end of the decode instead of during it.
-    /// </summary>
-    private bool MayWriteCover(string rollId) => _rollWarm || !SheetStore.Exists(rollId);
-
-    /// <summary>Snapshot tile keys and params on the UI thread. The render loads one tile at a time.</summary>
-    private (List<(string? Key, FrameParams Params)> Cells, long Generation)? BuildSheetCells()
-    {
-        if (_roll is null || Frames.Count == 0) return null;
-        long generation = _tiles.Generation;
-        var cells = new List<(string? Key, FrameParams Params)>(Frames.Count);
-        foreach (RollFrame f in Frames)
-        {
-            // A split frame's tile was cut from the source as that frame's region PLUS its margin,
-            // so the stored whole-scan rect does not describe it — re-expressed against the box, or
-            // the cover gets a crop of a crop. Same rule as RenderPreviewAsync / RenderThumbnailAsync.
-            var margin = SplitCropOf(f);
-            string key = PreviewKey(f.Path, margin);
-            cells.Add((_tiles.Contains(key) ? key : null, ForRegion(f.Params.Clone(), f, margin)));
-        }
-        return cells.Any(c => c.Key is not null) ? (cells, generation) : null;
-    }
-
-    private List<ImageBuffer>? RenderSheetCells(
-        List<(string? Key, FrameParams Params)> cells, long generation,
-        ColorPipelineVersion pipelineVersion)
-    {
-        // Placeholder cells borrow a real tile's dimensions so the grid geometry (median aspect)
-        // is the one the finished sheet will have.
-        string sampleKey = cells.First(c => c.Key is not null).Key!;
-        if (_tiles.Get(sampleKey, generation, promote: false) is not { } sampleTile) return null;
-        ImageBuffer sample = sampleTile.Pixels;
-        ImageBuffer? placeholder = null;
-        var list = new List<ImageBuffer>(cells.Count);
-        // The cover is an sRGB JPEG on an SDR card, so an HDR roll's cells are its SDR rendition
-        // (D-031) — the extended render's numbers are linear and unbounded, and read as pixels
-        // they would print a dark, clipped sheet.
-        foreach (var (key, p) in cells)
-        {
-            if (key is null)
-            {
-                list.Add(placeholder ??= Placeholder(sample.Width, sample.Height));
-                continue;
-            }
-            // A tile present in the snapshot must still be readable. Retain the old cover if
-            // this generation was invalidated or if reading the temporary file failed.
-            var tile = key == sampleKey ? sampleTile : _tiles.Get(key, generation, promote: false);
-            if (tile is null) return null;
-            list.Add(Pipeline.RenderSdrRendition(tile, p, pipelineVersion, ColorManagement).Pixels);
-        }
-        return list;
-    }
-
-    /// <summary>
-    /// Never upscale a tile. The grid is ceil(sqrt(n)) columns wide, so a full 36-frame roll lands
-    /// at roughly tile resolution at 2048 — but a SHORT roll would stretch 320 px cells to a
-    /// thousand and print a blurry cover. Capping at cols × tile width gives a smaller cover at
-    /// native sharpness, which is the right trade for a card.
-    /// </summary>
-    private static int SheetLong(IReadOnlyList<ImageBuffer> thumbs, SheetComposer.Options opt)
-    {
-        // Planned at the ceiling to learn the column count, then capped by it. The gaps scale
-        // with maxLong, so which column count wins is all but scale-invariant — planning once at
-        // the top and re-planning inside BuildGrid at the cap agree.
-        int cols = SheetComposer.Plan(thumbs, SheetStore.MaxLong, opt).Cols;
-        return Math.Min(SheetStore.MaxLong, cols * TileMaxEdge);
-    }
-
-    /// <summary>A cell for a frame that has not been decoded yet — flat, in the sheet's own
-    /// gap colour, so it reads as an empty slot rather than a black frame.</summary>
-    private static ImageBuffer Placeholder(int w, int h)
-    {
-        float[] gap = SheetTheme.For(Settings.Current.SheetStyle).GapRgb;
-        var buf = new ImageBuffer(w, h, new float[w * h * 3]);
-        for (int i = 0; i < buf.Data.Length; i += 3)
-        {
-            buf.Data[i] = gap[0]; buf.Data[i + 1] = gap[1]; buf.Data[i + 2] = gap[2];
-        }
-        return buf;
     }
 
     /// <summary>Write a pending edit out right now (roll switch, export, shutdown). False when

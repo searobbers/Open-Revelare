@@ -225,15 +225,17 @@ public partial class MainViewModel
                     int n = Interlocked.Increment(ref done);
                     ReportBackground(n >= total ? "" : Loc.F($"后台解码 {n}/{total} …"));
                     ReportPreviewProgress(ct, n >= total ? "" : Loc.F($"缩略图解码 {n}/{total} …"), warmup: true);
-                    // Each landed decode leaves one more tile behind, so the cover can fill in.
-                    await Dispatcher.UIThread.InvokeAsync(MarkSheetDirty);
                 }
             });
             ReportBackground("");
-            // The roll is as decoded as it will get (frames that failed above stay tile-less, and
-            // waiting for them would mean never). Mark once more: a cover redraw that was refused
-            // while the roll was half-decoded is now allowed, and this is what asks for it again.
-            await Dispatcher.UIThread.InvokeAsync(() => { _rollWarm = true; MarkSheetDirty(); });
+            // The cover needs the whole roll. A cancelled warm-up must not mark a replacement
+            // roll ready if it was cancelled after queuing this callback.
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (ct.IsCancellationRequested) return;
+                _rollWarm = true;
+                MarkSheetDirty();
+            });
         }
         catch (OperationCanceledException) { /* roll changed under us */ }
         finally

@@ -13,7 +13,7 @@
 #   1. **文件名必须是 libOpenRevelare.Presentation.MacOS.Native.dylib** —— 托管侧的
 #      MacOSNativeLibraryResolver.LibraryName 写死了它，且只在程序目录与 runtimes/osx-*/native
 #      下找，不做裸名搜索。
-#   2. **导出必须是 6 个 orwm_* 符号**，本脚本用 nm 校验；少一个就是 EntryPointNotFoundException。
+#   2. **导出 orwm_* 符号**，本脚本用 nm 校验；少一个就是 EntryPointNotFoundException。
 #   3. **-fvisibility=hidden**：除 ORWM_API 标记的以外一律不导出，与 Win32 垫片的 dllexport 对等。
 #   4. 头文件里的 static_assert 与托管测试的 Marshal.SizeOf 互为对方的钉子；改结构体先改两边。
 #
@@ -46,11 +46,13 @@ clang++ \
   -dynamiclib \
   -install_name "@loader_path/$NAME" \
   -framework AppKit -framework Metal -framework QuartzCore -framework CoreGraphics \
+  -framework MapKit -framework Contacts \
   -o "$OUT" \
-  "$SRC_DIR/OpenRevelarePresentationMacOS.mm"
+  "$SRC_DIR/OpenRevelarePresentationMacOS.mm" \
+  "$SRC_DIR/OpenRevelareMapSearch.mm"
 
 echo "== 校验导出 =="
-for sym in orwm_probe orwm_create orwm_resize orwm_present orwm_query_diagnostics orwm_destroy; do
+for sym in orwm_probe orwm_create orwm_resize orwm_present orwm_query_diagnostics orwm_destroy orwm_search_addresses; do
   nm -gU "$OUT" | grep -q " _${sym}$" || { echo "错误：缺少导出 $sym"; exit 1; }
 done
 # 不该导出的东西一个都不能漏出去：除 orwm_* 与 Obj-C 运行时元数据外，nm 应当是空的。

@@ -19,6 +19,11 @@ public static class Catalog
 {
     private const int FormatVersion = 1;
 
+    public sealed record FilmStockReference(string? LibraryId, string? FilmType)
+    {
+        internal static FilmStockReference From(Project.RollCanister? canister) => new(canister?.LibraryId, canister?.FilmType);
+    }
+
     /// <summary>One roll's index entry. Everything here is a DUPLICATE of something in the roll's
     /// .ncproj — held so the roll list can be drawn without opening dozens of project files.</summary>
     public sealed class Roll
@@ -33,6 +38,8 @@ public static class Catalog
 
         public string RollNumber { get; set; } = "";
         public string FilmStock { get; set; } = "";
+        // Null marks a catalog entry saved before canister references were indexed.
+        public FilmStockReference? FilmStockSource { get; set; }
         public string CameraBody { get; set; } = "";
         public string DevDate { get; set; } = "";
 
@@ -209,6 +216,7 @@ public static class Catalog
                         FrameCount = d.Frames.Count,
                         RollNumber = d.Meta.RollNumber,
                         FilmStock = d.Meta.FilmStock,
+                        FilmStockSource = FilmStockReference.From(d.Meta.Canister),
                         CameraBody = d.Meta.CameraBody,
                         DevDate = d.Meta.DevDate,
                         FilmIso = d.Meta.FilmIso,

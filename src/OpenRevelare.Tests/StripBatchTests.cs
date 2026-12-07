@@ -1,6 +1,7 @@
 using BitMiracle.LibTiff.Classic;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Models;
+using OpenRevelare.Gui.Services;
 using OpenRevelare.Gui.ViewModels;
 using OpenRevelare.Gui.Views;
 using Xunit;
@@ -250,27 +251,63 @@ public sealed class StripBatchTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Import_keeps_mask_off_even_when_the_picture_has_a_bright_population(bool brightHighlights)
+    [InlineData(false, true, false, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, false, true)]
+    public async Task Import_applies_the_mask_preference_before_detection_and_keeps_it_when_no_board_is_found(
+        bool enableOnImport, bool withLightBoard, bool positiveFilm, bool expectEnabled)
     {
         string dir = Path.Combine(TestDataIsolation.Root, $"mask-import-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
         string[] paths = Enumerable.Range(1, 3)
-            .Select(i => WriteTiff(Path.Combine(dir, $"f{i}.tif"), brightHighlights)).ToArray();
+            .Select(i => WriteTiff(Path.Combine(dir, $"f{i}.tif"), withLightBoard: withLightBoard,
+                brightHighlights: !withLightBoard)).ToArray();
+        Settings.Model settings = Settings.Current;
+        bool previous = settings.EnableSprocketMaskOnImport;
         try
         {
+            settings.EnableSprocketMaskOnImport = enableOnImport;
             using var vm = new MainViewModel();
-            var config = new ImportConfig { AutoInvert = false, TiffInputAssumption = TiffInputAssumption.Linear };
+            var config = new ImportConfig
+            {
+                AutoInvert = false, IsPositiveFilm = positiveFilm, TiffInputAssumption = TiffInputAssumption.Linear,
+            };
             config.Paths.AddRange(paths);
             await vm.LoadRollWithConfigAsync(config);
             await WhenSettled(vm);
+            Assert.Equal(expectEnabled, vm.SprocketEnabled);
+            Assert.All(vm.Frames, f => Assert.Equal(expectEnabled, f.Params.SprocketEnabled));
+            double[] dMin = vm.DMinPerChannel.ToArray(), dMax = vm.DMaxPerChannel.ToArray();
             await vm.PrepareImportedRollAsync();
 
-            Assert.False(vm.SprocketEnabled);
-            Assert.All(vm.Frames, f => Assert.False(f.Params.SprocketEnabled));
+            Assert.Equal(expectEnabled, vm.SprocketEnabled);
+            Assert.Equal(dMin, vm.DMinPerChannel);
+            Assert.Equal(dMax, vm.DMaxPerChannel);
+            Assert.False(vm.NeedsRecalibration);
+            if (expectEnabled && withLightBoard) Assert.InRange(vm.SprocketThreshold, 0.55, 0.85);
+            else Assert.Equal(0.9, vm.SprocketThreshold);
+            Assert.All(vm.Frames, f =>
+            {
+                Assert.Equal(expectEnabled, f.Params.SprocketEnabled);
+                Assert.Equal(vm.SprocketThreshold, f.Params.SprocketThreshold);
+            });
+
+            string project = Path.Combine(dir, "mask.ncproj");
+            await vm.SaveProjectAsync(project);
+            settings.EnableSprocketMaskOnImport = !enableOnImport;
+            using var reopened = new MainViewModel();
+            await reopened.OpenProjectAsync(project);
+            await WhenSettled(reopened);
+            Assert.Equal(expectEnabled, reopened.SprocketEnabled);
+            Assert.Equal(vm.SprocketThreshold, reopened.SprocketThreshold);
+            Assert.All(reopened.Frames, f => Assert.Equal(expectEnabled, f.Params.SprocketEnabled));
         }
-        finally { try { Directory.Delete(dir, true); } catch { } }
+        finally
+        {
+            settings.EnableSprocketMaskOnImport = previous;
+            try { Directory.Delete(dir, true); } catch { }
+        }
     }
 
     [Fact]
@@ -448,7 +485,8 @@ public sealed class StripBatchTests
         Assert.False(vm.IsBusy, "the frame never finished decoding");
     }
 
-    private static string WriteTiff(string path, bool brightHighlights = false, int calibrationChannel = -1)
+    private static string WriteTiff(string path, bool brightHighlights = false, int calibrationChannel = -1,
+        bool withLightBoard = false)
     {
         using Tiff tif = Tiff.Open(path, "w") ?? throw new IOException($"could not create test TIFF: {path}");
         const int w = 32, h = 24;
@@ -467,11 +505,12 @@ public sealed class StripBatchTests
             for (int x = 0; x < w; x++)
                 for (int c = 0; c < 3; c++)
                     row[x * 3 + c] = c == calibrationChannel ? (byte)220 : (byte)20;
-        if (brightHighlights)
-            for (int x = 0; x < w / 3; x++)
-                row[x * 3] = row[x * 3 + 1] = row[x * 3 + 2] = 250;
+        if (withLightBoard) Array.Fill(row, (byte)230, 0, (w / 6) * 3);
+        byte[] brightRow = (byte[])row.Clone();
+        if (brightHighlights) Array.Fill(brightRow, (byte)250, (w / 4) * 3, (w / 2) * 3);
         for (int y = 0; y < h; y++)
-            if (!tif.WriteScanline(row, y)) throw new IOException("could not write test TIFF row");
+            if (!tif.WriteScanline(brightHighlights && y >= h / 4 && y < h * 3 / 4 ? brightRow : row, y))
+                throw new IOException("could not write test TIFF row");
         return path;
     }
 }
