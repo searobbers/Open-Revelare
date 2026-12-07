@@ -24,8 +24,8 @@
             <x:Double x:Key="FontLg">20</x:Double>
 
             <CornerRadius x:Key="RadiusSm">4</CornerRadius>
-            <CornerRadius x:Key="RadiusMd">6</CornerRadius>
-            <CornerRadius x:Key="RadiusLg">10</CornerRadius>
+            <CornerRadius x:Key="RadiusMd">8</CornerRadius>
+            <CornerRadius x:Key="RadiusLg">12</CornerRadius>
 
             <x:Double x:Key="Space1">4</x:Double>
             <x:Double x:Key="Space2">6</x:Double>
@@ -41,9 +41,18 @@
                  width that fits 「曝光」 clips it. -->
             <x:Double x:Key="LabelColumn">62</x:Double>
 
-            <!-- Neutral surfaces protect colour judgement; blue marks actions and selection. -->
+            <!-- Neutral surfaces protect colour judgement. Primary actions and selection use separate roles. -->
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="PrimaryBrush">#F1F1F1</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryHoverBrush">#DADADA</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryTextBrush">#171717</SolidColorBrush>
+                    <SolidColorBrush x:Key="InputBrush">#212121</SolidColorBrush>
+                    <SolidColorBrush x:Key="SelectedSurfaceBrush">#444444</SolidColorBrush>
+                    <SolidColorBrush x:Key="CanisterSelectedBrush">#FFC267</SolidColorBrush>
+                    <SolidColorBrush x:Key="CanisterSelectedTextBrush">#221607</SolidColorBrush>
+                    <SolidColorBrush x:Key="DestructiveBrush">#FFA4A3</SolidColorBrush>
+                    <SolidColorBrush x:Key="DestructiveSoftBrush">#27FF7775</SolidColorBrush>
                     <!-- Inspector groups differ in luminance, keeping the photo the visual focus. -->
                     <SolidColorBrush x:Key="CalibrationAccentBrush">#B8B8B8</SolidColorBrush>
                     <SolidColorBrush x:Key="CalibrationTintBrush">#2B2B2B</SolidColorBrush>
@@ -52,17 +61,17 @@
                     <SolidColorBrush x:Key="RepairAccentBrush">#989898</SolidColorBrush>
                     <SolidColorBrush x:Key="RepairTintBrush">#202020</SolidColorBrush>
 
-                    <SolidColorBrush x:Key="BgBrush">#171717</SolidColorBrush>
-                    <SolidColorBrush x:Key="ChromeBrush">#1D1D1D</SolidColorBrush>
-                    <SolidColorBrush x:Key="PanelBrush">#242424</SolidColorBrush>
-                    <SolidColorBrush x:Key="Panel2Brush">#1C1C1C</SolidColorBrush>
-                    <SolidColorBrush x:Key="ElevatedBrush">#343434</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextBrush">#ECECEC</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextDimBrush">#B2B2B2</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextMuteBrush">#9A9A9A</SolidColorBrush>
-                    <SolidColorBrush x:Key="BorderBrush2">#3E3E3E</SolidColorBrush>
-                    <SolidColorBrush x:Key="BorderSoftBrush">#313131</SolidColorBrush>
-                    <SolidColorBrush x:Key="GrooveBrush">#1C1C1C</SolidColorBrush>
+                    <SolidColorBrush x:Key="BgBrush">#141414</SolidColorBrush>
+                    <SolidColorBrush x:Key="ChromeBrush">#191919</SolidColorBrush>
+                    <SolidColorBrush x:Key="PanelBrush">#1C1C1C</SolidColorBrush>
+                    <SolidColorBrush x:Key="Panel2Brush">#262626</SolidColorBrush>
+                    <SolidColorBrush x:Key="ElevatedBrush">#2D2D2D</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextBrush">#F5F5F5</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextDimBrush">#BCBCBC</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextMuteBrush">#A4A4A4</SolidColorBrush>
+                    <SolidColorBrush x:Key="BorderBrush2">#474747</SolidColorBrush>
+                    <SolidColorBrush x:Key="BorderSoftBrush">#353535</SolidColorBrush>
+                    <SolidColorBrush x:Key="GrooveBrush">#343434</SolidColorBrush>
                     <!-- Instrument grey: sliders and meters read as measurement, not decoration. -->
                     <SolidColorBrush x:Key="TrackFillBrush">#808080</SolidColorBrush>
                     <SolidColorBrush x:Key="AccentBrush">#8AAED1</SolidColorBrush>
@@ -75,7 +84,7 @@
                     <!-- Keyboard focus. Brighter than the accent on purpose: it has to be
                          findable at a glance on a dark panel, and it is only ever on screen
                          while the pointer is not being used. -->
-                    <SolidColorBrush x:Key="FocusBrush">#9CC2E0</SolidColorBrush>
+                    <SolidColorBrush x:Key="FocusBrush">#D1D1D1</SolidColorBrush>
                     <!-- Slider track gradients (SliderRow.TrackBrush). Saturation is held down
                          to the panel's graphite register: the colour is a direction cue read
                          up close, not a stripe that competes with the photo. -->
@@ -125,6 +134,15 @@
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="PrimaryBrush">#202020</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryHoverBrush">#404040</SolidColorBrush>
+                    <SolidColorBrush x:Key="PrimaryTextBrush">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="InputBrush">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="SelectedSurfaceBrush">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="CanisterSelectedBrush">#F5BD69</SolidColorBrush>
+                    <SolidColorBrush x:Key="CanisterSelectedTextBrush">#221607</SolidColorBrush>
+                    <SolidColorBrush x:Key="DestructiveBrush">#A32227</SolidColorBrush>
+                    <SolidColorBrush x:Key="DestructiveSoftBrush">#15B82026</SolidColorBrush>
                     <SolidColorBrush x:Key="CalibrationAccentBrush">#555555</SolidColorBrush>
                     <SolidColorBrush x:Key="CalibrationTintBrush">#E4E4E4</SolidColorBrush>
                     <SolidColorBrush x:Key="FinishingAccentBrush">#606060</SolidColorBrush>
@@ -132,17 +150,17 @@
                     <SolidColorBrush x:Key="RepairAccentBrush">#686868</SolidColorBrush>
                     <SolidColorBrush x:Key="RepairTintBrush">#F3F3F3</SolidColorBrush>
 
-                    <SolidColorBrush x:Key="BgBrush">#E4E4E4</SolidColorBrush>
-                    <SolidColorBrush x:Key="ChromeBrush">#FBFBFB</SolidColorBrush>
-                    <SolidColorBrush x:Key="PanelBrush">#F7F7F7</SolidColorBrush>
-                    <SolidColorBrush x:Key="Panel2Brush">#EDEDED</SolidColorBrush>
-                    <SolidColorBrush x:Key="ElevatedBrush">#FFFFFF</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextBrush">#1C1C1C</SolidColorBrush>
+                    <SolidColorBrush x:Key="BgBrush">#FAFAFA</SolidColorBrush>
+                    <SolidColorBrush x:Key="ChromeBrush">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="PanelBrush">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Panel2Brush">#F3F3F3</SolidColorBrush>
+                    <SolidColorBrush x:Key="ElevatedBrush">#EBEBEB</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextBrush">#171717</SolidColorBrush>
                     <SolidColorBrush x:Key="TextDimBrush">#525252</SolidColorBrush>
-                    <SolidColorBrush x:Key="TextMuteBrush">#646464</SolidColorBrush>
-                    <SolidColorBrush x:Key="BorderBrush2">#CACACA</SolidColorBrush>
-                    <SolidColorBrush x:Key="BorderSoftBrush">#DADADA</SolidColorBrush>
-                    <SolidColorBrush x:Key="GrooveBrush">#EDEDED</SolidColorBrush>
+                    <SolidColorBrush x:Key="TextMuteBrush">#666666</SolidColorBrush>
+                    <SolidColorBrush x:Key="BorderBrush2">#CCCCCC</SolidColorBrush>
+                    <SolidColorBrush x:Key="BorderSoftBrush">#E2E2E2</SolidColorBrush>
+                    <SolidColorBrush x:Key="GrooveBrush">#EAEAEA</SolidColorBrush>
                     <SolidColorBrush x:Key="TrackFillBrush">#6E6E6E</SolidColorBrush>
                     <SolidColorBrush x:Key="AccentBrush">#47698A</SolidColorBrush>
                     <SolidColorBrush x:Key="AccentHoverBrush">#587C9F</SolidColorBrush>
@@ -150,7 +168,7 @@
                     <SolidColorBrush x:Key="AccentFgBrush">#FFFFFF</SolidColorBrush>
                     <SolidColorBrush x:Key="HoverSoftBrush">#0E000000</SolidColorBrush>
                     <SolidColorBrush x:Key="PressSoftBrush">#16000000</SolidColorBrush>
-                    <SolidColorBrush x:Key="FocusBrush">#2A5C88</SolidColorBrush>
+                    <SolidColorBrush x:Key="FocusBrush">#555555</SolidColorBrush>
                     <SolidColorBrush x:Key="WarnBrush">#8A6A18</SolidColorBrush>
                     <LinearGradientBrush x:Key="TrackTempBrush" StartPoint="0%,50%" EndPoint="100%,50%">
                         <GradientStop Offset="0" Color="#6A8CBE" />
@@ -297,7 +315,7 @@
                      12,6 padding) onto every section caption. -->
                 <Setter Property="Template">
                     <ControlTemplate>
-                        <Border x:Name="face" Background="Transparent" Padding="0,4" CornerRadius="4">
+                        <Border x:Name="face" Background="Transparent" Padding="4,4" CornerRadius="6">
                             <Border.Transitions>
                                 <Transitions>
                                     <BrushTransition Property="Background" Duration="0:0:0.12" />
@@ -533,13 +551,11 @@
             </Setter>
         </Style>
         <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Background" Value="{DynamicResource HoverSoftBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         </Style>
         <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource PressSoftBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Background" Value="{DynamicResource SelectedSurfaceBrush}" />
         </Style>
         <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Opacity" Value="0.4" />
@@ -572,15 +588,27 @@
         </Style>
 
         <Style Selector="Button.primary">
-            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+            <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
-        <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+        <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                         Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource PrimaryHoverBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Button.primary:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+        </Style>
+        <Style Selector="Button.outline, ToggleButton.outline">
+            <Setter Property="Background" Value="{DynamicResource InputBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+        </Style>
+        <Style Selector="Button.outline:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                         ToggleButton.outline:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
         </Style>
         <Style Selector="Button.saveStatus.warning">
             <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
@@ -605,6 +633,14 @@
             <Setter Property="Background" Value="{DynamicResource HoverSoftBrush}" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        </Style>
+        <Style Selector="Button.icon.outline, ToggleButton.icon.outline">
+            <Setter Property="Background" Value="{DynamicResource InputBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+        </Style>
+        <Style Selector="Button.icon.outline:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
         </Style>
         <!-- A chrome-less button has no resting border to recolour, so its ring is a
              border that appears. The 1 px is inside the 30×30 box, so nothing moves. -->
@@ -634,8 +670,7 @@
             </Setter>
         </Style>
         <Style Selector="ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Background" Value="{DynamicResource HoverSoftBrush}" />
         </Style>
         <Style Selector="ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
@@ -725,7 +760,7 @@
             <Setter Property="Padding" Value="7,2" />
         </Style>
         <Style Selector="TextBox">
-            <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+            <Setter Property="Background" Value="{DynamicResource InputBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
@@ -733,7 +768,7 @@
             <Setter Property="FontSize" Value="{DynamicResource FontSm}" />
         </Style>
         <Style Selector="ComboBox">
-            <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+            <Setter Property="Background" Value="{DynamicResource InputBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
             <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />

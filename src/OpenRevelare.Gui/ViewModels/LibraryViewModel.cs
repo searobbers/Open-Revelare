@@ -153,7 +153,6 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     private void RetranslateText()
     {
-        OnPropertyChanged(nameof(FilterSummary));
         OnPropertyChanged(nameof(RollCountText));
         OnPropertyChanged(nameof(SortDirectionTip));
         foreach (FilterFacet f in Facets) f.RefreshText();
@@ -243,16 +242,16 @@ public sealed partial class LibraryViewModel : ObservableObject
     private bool _rebuilding;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(FilterSummary))]
     private bool _hasActiveFilter;
-
-    public string FilterSummary => HasActiveFilter ? Loc.F($"已筛选 · 共 {_all.Count} 卷") : Loc.F($"共 {_all.Count} 卷");
 
     [ObservableProperty] private RollCard? _selected;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(RollCountText))]
+    [NotifyPropertyChangedFor(nameof(HasNoMatches))]
     private bool _isEmpty = true;
+
+    public bool HasNoMatches => !IsEmpty && Rolls.Count == 0;
 
     /// <summary>Shows the filtered count against the total when a filter is active.</summary>
     public string RollCountText => IsEmpty ? Loc.T("还没有卷")
@@ -377,7 +376,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         HasActiveFilter = !string.IsNullOrWhiteSpace(SearchText)
                           || Facets.Any(f => f.Options.Any(o => o.IsChecked));
         OnPropertyChanged(nameof(RollCountText));
-        OnPropertyChanged(nameof(FilterSummary));
+        OnPropertyChanged(nameof(HasNoMatches));
 
         // Keep the selection when it survived the filter; otherwise fall to the first roll so the
         // wall is never left pointing at a card it is no longer showing.

@@ -25,9 +25,21 @@ public partial class LibraryView : UserControl
         set => SetValue(RollPreviewHeightProperty, value);
     }
 
+    private bool _compactFilters;
+
     public LibraryView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) =>
+        {
+            bool compact = e.NewSize.Width < 940;
+            if (compact == _compactFilters) return;
+            _compactFilters = compact;
+            LibraryLayout.ColumnDefinitions[0].Width = new GridLength(compact ? 0 : 248);
+            Grid.SetColumnSpan(FiltersPane, compact ? 2 : 1);
+            FiltersButton.IsVisible = compact;
+            UpdateFilterVisibility();
+        };
         RollWallScroll.SizeChanged += (_, _) =>
         {
             // Leave room for the scroll bar, row margins, and card padding.
@@ -43,6 +55,38 @@ public partial class LibraryView : UserControl
     public event Func<Task>? NewRollRequested;
 
     private LibraryViewModel? Vm => DataContext as LibraryViewModel;
+
+    private void OnToggleFiltersClick(object? sender, RoutedEventArgs e) => UpdateFilterVisibility();
+
+    private void UpdateFilterVisibility()
+    {
+        FilterBackdrop.IsVisible = _compactFilters && FiltersButton.IsChecked == true;
+        FiltersPane.IsVisible = !_compactFilters || FilterBackdrop.IsVisible;
+        RollWallScroll.IsEnabled = NoResults.IsEnabled = !FilterBackdrop.IsVisible;
+    }
+
+    private void CloseCompactFilters()
+    {
+        FiltersButton.IsChecked = false;
+        UpdateFilterVisibility();
+        FiltersButton.Focus();
+    }
+
+    private void OnFilterBackdropPressed(object? sender, PointerPressedEventArgs e)
+    {
+        CloseCompactFilters();
+        e.Handled = true;
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (!e.Handled && e.Key == Key.Escape && FilterBackdrop.IsVisible)
+        {
+            CloseCompactFilters();
+            e.Handled = true;
+        }
+        base.OnKeyDown(e);
+    }
 
     private void OnClearFiltersClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => Vm?.ClearFilters();
@@ -66,6 +110,13 @@ public partial class LibraryView : UserControl
     private void OnCardPressed(object? sender, PointerPressedEventArgs e)
     {
         if (CardOf(sender) is { } card && Vm is { } vm) vm.Selected = card;
+    }
+
+    private async void OnCardKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || CardOf(sender) is not { } card) return;
+        e.Handled = true;
+        await Open(card);
     }
 
     private async void OnCardDoubleTapped(object? sender, TappedEventArgs e)

@@ -6,13 +6,13 @@
     </Style>
     <Style Selector="Window.dialog Button, Window.dialog ToggleButton">
         <Setter Property="MinHeight" Value="32" />
-        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
         <Setter Property="Padding" Value="12,5" />
     </Style>
     <Style Selector="Window.dialog TextBox, Window.dialog ComboBox, Window.dialog AutoCompleteBox">
         <Setter Property="MinHeight" Value="32" />
-        <Setter Property="CornerRadius" Value="4" />
-        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+        <Setter Property="Background" Value="{DynamicResource InputBrush}" />
         <Setter Property="FontSize" Value="13" />
     </Style>
     <Style Selector="Window.dialog CheckBox, Window.dialog RadioButton">
@@ -62,7 +62,56 @@
         <Setter Property="Margin" Value="0,4,0,0" />
     </Style>
     <Style Selector="Window.dialog Button.destructive">
-        <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource DestructiveBrush}" />
+        <Setter Property="Background" Value="{DynamicResource DestructiveSoftBrush}" />
+    </Style>
+    <Style Selector="Button.destructive:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource DestructiveBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DestructiveBrush}" />
+        <Setter Property="Background" Value="{DynamicResource DestructiveSoftBrush}" />
+    </Style>
+    <Style Selector="Border.dialogFooter">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <Style Selector="ListBox.pickerResults">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.pickerResults ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="MinHeight" Value="36" />
+        <Setter Property="Padding" Value="9,6" />
+        <Setter Property="Margin" Value="0,1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+    </Style>
+    <Style Selector="ListBox.pickerResults ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource HoverSoftBrush}" />
+    </Style>
+    <Style Selector="ListBox.pickerResults ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter,
+                     ListBox.pickerResults ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SelectedSurfaceBrush}" />
+    </Style>
+    <Style Selector="ListBox.pickerResults ListBoxItem:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+    </Style>
+    <Style Selector="Button.canisterSegment">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+        <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Button.canisterSegment.selected">
+        <Setter Property="Background" Value="{DynamicResource CanisterSelectedBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CanisterSelectedTextBrush}" />
+    </Style>
+    <Style Selector="Button.canisterSegment.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.canisterSegment.selected:pressed /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.canisterSegment.selected:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource CanisterSelectedBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CanisterSelectedTextBrush}" />
     </Style>
     <Style Selector="CheckBox:checked /template/ Border#NormalRectangle">
         <Setter Property="Background" Value="{DynamicResource AccentBrush}" />

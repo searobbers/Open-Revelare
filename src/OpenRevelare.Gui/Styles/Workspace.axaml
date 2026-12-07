@@ -6,26 +6,23 @@
         <ControlTheme x:Key="InspectorTabTheme" TargetType="TabStripItem">
             <Setter Property="Focusable" Value="True" />
             <Setter Property="FocusAdorner" Value="{x:Null}" />
-            <Setter Property="MinHeight" Value="38" />
-            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="6,4" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
-            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Template">
                 <ControlTemplate>
                     <Border Name="TabFace" Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
-                        <Grid RowDefinitions="*,2">
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
                             <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
                                               ContentTemplate="{TemplateBinding ContentTemplate}"
                                               Padding="{TemplateBinding Padding}"
                                               HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
-                            <Border Name="SelectedUnderline" Grid.Row="1" Background="{DynamicResource AccentBrush}" IsVisible="False" />
-                        </Grid>
                     </Border>
                 </ControlTemplate>
             </Setter>
@@ -33,12 +30,11 @@
                 <Setter Property="Background" Value="{DynamicResource HoverSoftBrush}" />
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             </Style>
-            <Style Selector="^:selected">
+            <Style Selector="^:selected, ^:selected:pointerover">
+                <Setter Property="Background" Value="{DynamicResource SelectedSurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="FontWeight" Value="SemiBold" />
-            </Style>
-            <Style Selector="^:selected /template/ Border#SelectedUnderline">
-                <Setter Property="IsVisible" Value="True" />
             </Style>
             <Style Selector="^:pressed">
                 <Setter Property="Background" Value="{DynamicResource PressSoftBrush}" />
@@ -69,6 +65,7 @@
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Padding" Value="10,4" />
         <Setter Property="MinHeight" Value="30" />
+        <Setter Property="FontWeight" Value="Medium" />
     </Style>
     <Style Selector="ToggleButton.sampling">
         <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
@@ -90,12 +87,14 @@
         <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
     <Style Selector="Button.workspaceTab.active">
-        <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+        <Setter Property="Background" Value="{DynamicResource SelectedSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
-    <Style Selector="Button.workspaceTab.active:pointerover">
-        <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+    <Style Selector="Button.workspaceTab.active:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.workspaceTab.active:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SelectedSurfaceBrush}" />
     </Style>
     <Style Selector="Button.quiet">
         <Setter Property="Background" Value="Transparent" />
@@ -152,14 +151,64 @@
         <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
     <Style Selector="Button.primary TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
     </Style>
     <Style Selector="Button.primary ctl|Icon">
-        <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
     </Style>
     <Style Selector="Border.surface">
         <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
-        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
+    </Style>
+    <Style Selector="Border.segmented">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+        <Setter Property="Padding" Value="3" />
+    </Style>
+    <Style Selector="Border.countBadge">
+        <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="8,3" />
+    </Style>
+    <Style Selector="TextBlock.count, TextBlock.muted">
+        <Setter Property="Foreground" Value="{DynamicResource TextDimBrush}" />
+        <Setter Property="FontSize" Value="{DynamicResource FontXs}" />
+    </Style>
+    <Style Selector="TextBlock.heading">
+        <Setter Property="FontSize" Value="{DynamicResource FontLg}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBox.searchField">
+        <Setter Property="MinHeight" Value="34" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox.searchField:focus /template/ Border#PART_BorderElement">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+        <Setter Property="Background" Value="{DynamicResource InputBrush}" />
+    </Style>
+    <Style Selector="ctl|Icon.searchIcon">
+        <Setter Property="Foreground" Value="{DynamicResource TextMuteBrush}" />
+        <Setter Property="Margin" Value="9,0,0,0" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <Style Selector="CheckBox.facetOption">
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Padding" Value="6,3" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="CheckBox.facetOption:pointerover, CheckBox.facetOption:checked">
+        <Setter Property="Background" Value="{DynamicResource HoverSoftBrush}" />
+    </Style>
+    <Style Selector="CheckBox.facetOption:checked TextBlock.facetLabel">
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.rollPreview:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
     </Style>
     <Style Selector="TextBlock.eyebrow">
         <Setter Property="FontSize" Value="11" />
@@ -174,7 +223,6 @@
     <Style Selector="TextBox, ComboBox, NumericUpDown">
         <Setter Property="MinHeight" Value="30" />
         <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
-        <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="Button TextBlock, ToggleButton TextBlock, CheckBox TextBlock">
         <Setter Property="TextWrapping" Value="Wrap" />
@@ -207,7 +255,7 @@
         <Setter Property="FontSize" Value="12" />
     </Style>
     <Style Selector="Grid#InspectorWorkspace Grid.pairedActions > Button.primary">
-        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource PrimaryBrush}" />
     </Style>
     <Style Selector="Button.scopeAction">
         <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
@@ -295,9 +343,6 @@
     </Style>
     <Style Selector="TabItem.finishingTab:selected /template/ Border#PART_SelectedPipe">
         <Setter Property="Background" Value="{DynamicResource FinishingAccentBrush}" />
-    </Style>
-    <Style Selector="Border.calibrationStage Button.primary">
-        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
     </Style>
     <Style Selector="TabStrip.inspectorTabs">
         <Setter Property="Background" Value="Transparent" />

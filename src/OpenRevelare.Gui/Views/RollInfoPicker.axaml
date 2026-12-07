@@ -1,0 +1,61 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:i18n="using:OpenRevelare.Gui.Markup"
+        xmlns:ctl="using:OpenRevelare.Gui.Controls"
+        x:Class="OpenRevelare.Gui.Views.RollInfoPicker"
+        Width="510" Height="560" MinWidth="390" MinHeight="330"
+        WindowStartupLocation="CenterOwner" SystemDecorations="None"
+        Background="Transparent" TransparencyLevelHint="Transparent">
+    <Border Classes="surface" ClipToBounds="True">
+        <Grid RowDefinitions="Auto,*,Auto">
+            <Border Name="PickerHeader" Background="Transparent" Padding="16,14,16,12"
+                    BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1">
+                <StackPanel Spacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Name="PickerTitle" Classes="heading" VerticalAlignment="Center" />
+                        <Border Name="PickerSubtitleBadge" Classes="countBadge" VerticalAlignment="Center">
+                            <TextBlock Name="PickerSubtitle" Classes="count" />
+                        </Border>
+                    </StackPanel>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBox Name="SearchField" Classes="searchField clearButton">
+                            <TextBox.InnerLeftContent>
+                                <ctl:Icon Classes="searchIcon" Data="{StaticResource IcoSearch}" />
+                            </TextBox.InnerLeftContent>
+                        </TextBox>
+                        <Button Name="AddChoice" Grid.Column="1" Classes="icon outline" Width="34" Height="34"
+                                CornerRadius="17" Margin="8,0,0,0">
+                            <ctl:Icon Data="{StaticResource IcoPlus}" />
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </Border>
+            <DockPanel Grid.Row="1" Margin="8,6">
+                <Button Name="TypedLocation" DockPanel.Dock="Top" Classes="outline" Margin="8,6,8,4"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                <TextBlock Name="SearchStatus" DockPanel.Dock="Top" Classes="muted" Margin="8,5" TextWrapping="Wrap" />
+                <Panel>
+                    <ListBox Name="ChoicesList" Classes="pickerResults" SelectionMode="Single">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                    </ListBox>
+                    <StackPanel Name="EmptyResults" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Spacing="5" Margin="16" IsHitTestVisible="False">
+                        <TextBlock Name="EmptyTitle" FontWeight="SemiBold" TextAlignment="Center" />
+                        <TextBlock Name="EmptyHint" Classes="muted" TextAlignment="Center" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Panel>
+            </DockPanel>
+            <Border Grid.Row="2" Classes="dialogFooter" Padding="16,12">
+                <Grid ColumnDefinitions="*,Auto">
+                    <Button Name="ClearChoice" Classes="quiet" Content="{i18n:T '清除'}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <Button Name="CancelPicker" Classes="outline" Content="{i18n:T '取消'}" IsCancel="True" />
+                        <Button Name="ApplyChoice" Classes="primary" Content="{i18n:T '选择'}" IsDefault="True" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

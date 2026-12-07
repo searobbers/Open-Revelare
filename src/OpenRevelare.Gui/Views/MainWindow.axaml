@@ -23,7 +23,7 @@
              spine as the Python build). The strip keeps only the three commands
              you actually hit mid-edit: 撤销 / 重做 / 重置.
              ═══════════════════════════════════════════════════════════════════ -->
-        <Border Name="NavigationToolbar" DockPanel.Dock="Top" Padding="8,4" Background="{DynamicResource ChromeBrush}"
+        <Border Name="NavigationToolbar" DockPanel.Dock="Top" Padding="8,6" Background="{DynamicResource ChromeBrush}"
                 PointerPressed="OnNavigationToolbarPointerPressed"
                 BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1">
             <Grid Name="NavigationBar" ColumnDefinitions="*,Auto,*">
@@ -197,7 +197,7 @@
                     </MenuItem>
                 </Menu>
 
-                <Border Name="WorkspaceSwitcher" Grid.Column="1" Background="{DynamicResource Panel2Brush}" CornerRadius="8" Padding="3"
+                <Border Name="WorkspaceSwitcher" Grid.Column="1" Classes="segmented"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="3">
                         <Button Classes="workspaceTab" Classes.active="{Binding IsLibraryMode}" Click="OnLibraryModeClick"
@@ -375,12 +375,12 @@
             <!-- Col 0 — film strip. Add / virtual copy / remove used to be a row of three
                  buttons stealing the top of the strip; they are right-click items now
                  (same as the Python build), so the strip is all thumbnails. -->
-            <Border Name="FilmRail" Grid.Column="0" Background="{DynamicResource Panel2Brush}" CornerRadius="12" Margin="0,0,8,0" IsVisible="False">
+            <Border Name="FilmRail" Grid.Column="0" Classes="surface" Margin="0,0,8,0" IsVisible="False">
               <DockPanel>
                 <Border DockPanel.Dock="Top" Padding="12,14,12,8">
                     <StackPanel Spacing="4">
                         <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Classes="eyebrow" Text="{i18n:T '当前卷'}" />
+                            <TextBlock Grid.Column="0" FontWeight="SemiBold" Text="{i18n:T '当前卷'}" />
                             <TextBlock Grid.Column="1" Classes="readout" Text="{Binding FrameSelectionSummary}" />
                         </Grid>
                         <Button Classes="quiet" Click="OnAddImagesClick" HorizontalAlignment="Stretch" Padding="6,5">
@@ -606,7 +606,7 @@
                                     IsEnabled="{Binding CanRestoreProjectReferences}" HorizontalAlignment="Left" />
                         </StackPanel>
                         <WrapPanel Grid.Column="0" Orientation="Horizontal">
-                            <ToggleButton Name="CompactFilmRailButton" IsVisible="False" Content="{i18n:T '胶片栏'}"
+                            <ToggleButton Name="CompactFilmRailButton" Classes="outline" IsVisible="False" Content="{i18n:T '胶片栏'}"
                                           Click="OnCompactFilmRailClick" Margin="0,0,6,0"
                                           ToolTip.Tip="{i18n:T '显示或收起胶片栏；参数与预览保持并排。'}" />
                             <ToggleButton Name="ViewNegBtn" Classes="viewMode" AutomationProperties.Name="{Binding OriginalViewLabel}" Click="OnViewNegToggle" IsEnabled="{Binding HasImage}"
@@ -1246,79 +1246,83 @@
                  tab is open — and the panel now has ONE scrollbar where it used to nest
                  two, which is the other half of the problem this fixes. -->
             <Grid Name="InspectorWorkspace" Grid.Column="4" RowDefinitions="Auto,Auto,*,Auto" Background="{DynamicResource PanelBrush}" Margin="8,0,0,0">
-                <Border Grid.Row="0" Padding="16,12,16,8" Background="{DynamicResource PanelBrush}"
-                        BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,0,0,1">
-                    <StackPanel Spacing="4">
-                        <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,8">
-                            <TextBlock Text="{Binding CurrentFrameIdentity}" TextTrimming="CharacterEllipsis"
+                <Border Grid.Row="0" Classes="surface" Margin="10,8,10,0" Padding="9,8">
+                    <StackPanel Spacing="5">
+                        <Grid ColumnDefinitions="*,Auto" Margin="4,0">
+                            <TextBlock Text="{Binding CurrentFrameIdentity}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                        ToolTip.Tip="{Binding CurrentFrameIdentity}" FontSize="13" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="{Binding CurrentFramePosition}" Margin="12,0,0,0"
-                                       FontSize="12" Foreground="{DynamicResource TextDimBrush}" />
+                            <Border Grid.Column="1" Classes="countBadge" Margin="8,0,0,0" IsVisible="{Binding HasImage}">
+                                <TextBlock Text="{Binding CurrentFramePosition}" Classes="count" />
+                            </Border>
                         </Grid>
                         <Expander Name="AnalysisExpander" Header="{i18n:T '分析'}" IsExpanded="True" Margin="0">
-                            <StackPanel Spacing="4">
-                        <TextBlock Text="{Binding SelectionContext}" FontSize="12" Foreground="{DynamicResource TextDimBrush}"
-                                   IsVisible="{Binding SelectionContext, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        <!-- All analysis plots share one viewport so the tabs stay in place. -->
-                        <Grid Height="188">
-                            <ctl:HistogramView Data="{Binding Histogram}" IsVisible="{Binding ShowHistogram}"
-                                               DisplayHeadroom="{Binding DisplayHdrHeadroom}" ToolTip.Tip="{Binding HistogramTooltip}" />
-                            <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowWaveform}"
-                                              ToolTip.Tip="{i18n:T '波形：横轴是画面的横向位置，纵轴是显示亮度，三通道叠加。中性是灰的，偏色会看到通道上下分开；整幅渐变（灯板不匀、翻拍架偏斜）在直方图上看不出来，在这里一眼可见。'}" />
-                            <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowScope}" IsParade="True"
-                                              ToolTip.Tip="{i18n:T 'RGB分量图显示正片的 R、G、B 和亮度（L）。横轴为画面位置，纵轴为信号百分比，超过参考白的信号显示在 100。'}" />
-                            <Grid IsVisible="{Binding ShowVectorscope}">
-                                <ctl:VectorscopeView Data="{Binding Vectorscope}" IsZoomed="{Binding VectorscopeZoomed}"
-                                                     ToolTip.Tip="{i18n:T '方向表示色相。同心圆每圈相差 10% 色度，彩色外圈在 1× 时为 100%，在 2× 时为 50%。斜线为肤色参考。'}" />
-                                <ToggleButton HorizontalAlignment="Right" VerticalAlignment="Top"
-                                              Content="2×" Padding="8,1" MinHeight="22"
-                                              IsChecked="{Binding VectorscopeZoomed, Mode=TwoWay}" IsEnabled="{Binding HasImage}"
-                                              AutomationProperties.Name="{i18n:T '矢量示波器 2× 放大'}"
-                                              ToolTip.Tip="{i18n:T '以中心为基准放大色度轨迹两倍，靶标保持原位。'}" />
-                            </Grid>
-                        </Grid>
-                        <TabStrip Classes="inspectorTabs" SelectedIndex="{Binding AnalysisPlotIndex, Mode=TwoWay}"
-                                  IsEnabled="{Binding HasImage}" KeyboardNavigation.TabNavigation="Once">
-                            <TabStrip.Styles>
-                                <Style Selector="TabStripItem">
-                                    <Setter Property="MinHeight" Value="23" />
-                                    <Setter Property="Padding" Value="5,1" />
-                                    <Setter Property="FontSize" Value="11" />
-                                </Style>
-                            </TabStrip.Styles>
-                            <TabStrip.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></TabStrip.ItemsPanel>
-                            <TabStripItem Content="{i18n:T '直方图'}" ToolTip.Tip="{i18n:T '直方图：各亮度上有多少像素。判断有没有溢出。'}" />
-                            <TabStripItem Content="{i18n:T '波形'}" ToolTip.Tip="{i18n:T '波形：同样的亮度分布，但保留横向位置。判断偏色是整幅均匀还是渐变。'}" />
-                            <TabStripItem Content="{i18n:T 'RGB分量图'}" />
-                            <TabStripItem Content="{i18n:T '矢量示波器'}" />
-                        </TabStrip>
-                        <ToggleButton Name="ClippingBtn" HorizontalAlignment="Left" Padding="6,2" Height="22" MinHeight="22"
-                                      IsChecked="{Binding ShowClipping, Mode=TwoWay}"
-                                      IsEnabled="{Binding HasImage}"
-                                      ToolTip.Tip="{i18n:T '在预览上叠加红色（过曝）和蓝色（欠曝）指示（J）。两端的判据在下面调，按显示亮度计。'}">
-                            <TextBlock Text="{i18n:T '过曝 / 欠曝指示'}" FontSize="11" VerticalAlignment="Center" />
-                        </ToggleButton>
-                        <!-- Lightroom's HDR Limit, where Lightroom puts it: under the histogram whose
-                             right quarter it governs, only while HDR is on. Stops above SDR white;
-                             the readout also says the mastering peak in nits. It is the MASTER's
-                             ceiling (what an export keeps), not the preview's — the preview fits
-                             itself to this display on its own (D-028). -->
-                        <StackPanel IsVisible="{Binding HdrEnabled}" ToolTip.Tip="{Binding HdrLimitHint}">
-                            <ctl:SliderRow Label="{i18n:T 'HDR 上限'}" Minimum="0.5" Maximum="4" Decimals="1" Increment="0.1"
-                                           DefaultValue="2.3" FormatString="+0.0" Value="{Binding HdrLimitStops}" />
-                            <TextBlock Text="{Binding HdrLimitText}" FontSize="11" Foreground="{DynamicResource TextDimBrush}"
-                                       HorizontalAlignment="Right" Margin="0,-2,0,2" />
-                        </StackPanel>
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="{Binding SelectionContext}" FontSize="12" Foreground="{DynamicResource TextDimBrush}"
+                                           IsVisible="{Binding SelectionContext, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                <Border Classes="segmented">
+                                    <TabStrip Classes="inspectorTabs" SelectedIndex="{Binding AnalysisPlotIndex, Mode=TwoWay}"
+                                              IsEnabled="{Binding HasImage}" KeyboardNavigation.TabNavigation="Once">
+                                        <TabStrip.Styles>
+                                            <Style Selector="TabStripItem">
+                                                <Setter Property="MinHeight" Value="23" />
+                                                <Setter Property="Padding" Value="5,1" />
+                                                <Setter Property="FontSize" Value="11" />
+                                            </Style>
+                                        </TabStrip.Styles>
+                                        <TabStrip.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></TabStrip.ItemsPanel>
+                                        <TabStripItem Content="{i18n:T '直方图'}" ToolTip.Tip="{i18n:T '直方图：各亮度上有多少像素。判断有没有溢出。'}" />
+                                        <TabStripItem Content="{i18n:T '波形'}" ToolTip.Tip="{i18n:T '波形：同样的亮度分布，但保留横向位置。判断偏色是整幅均匀还是渐变。'}" />
+                                        <TabStripItem Content="{i18n:T 'RGB分量图'}" />
+                                        <TabStripItem Content="{i18n:T '矢量示波器'}" />
+                                    </TabStrip>
+                                </Border>
+                                <!-- All analysis plots share one viewport so the tabs stay in place. -->
+                                <Border Classes="surface" ClipToBounds="True">
+                                    <Grid Height="188">
+                                        <ctl:HistogramView Data="{Binding Histogram}" IsVisible="{Binding ShowHistogram}"
+                                                           DisplayHeadroom="{Binding DisplayHdrHeadroom}" ToolTip.Tip="{Binding HistogramTooltip}" />
+                                        <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowWaveform}"
+                                                          ToolTip.Tip="{i18n:T '波形：横轴是画面的横向位置，纵轴是显示亮度，三通道叠加。中性是灰的，偏色会看到通道上下分开；整幅渐变（灯板不匀、翻拍架偏斜）在直方图上看不出来，在这里一眼可见。'}" />
+                                        <ctl:WaveformView Data="{Binding Waveform}" IsVisible="{Binding ShowScope}" IsParade="True"
+                                                          ToolTip.Tip="{i18n:T 'RGB分量图显示正片的 R、G、B 和亮度（L）。横轴为画面位置，纵轴为信号百分比，超过参考白的信号显示在 100。'}" />
+                                        <Grid IsVisible="{Binding ShowVectorscope}">
+                                            <ctl:VectorscopeView Data="{Binding Vectorscope}" IsZoomed="{Binding VectorscopeZoomed}"
+                                                                 ToolTip.Tip="{i18n:T '方向表示色相。同心圆每圈相差 10% 色度，彩色外圈在 1× 时为 100%，在 2× 时为 50%。斜线为肤色参考。'}" />
+                                            <ToggleButton HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                          Content="2×" Padding="8,1" MinHeight="22"
+                                                          IsChecked="{Binding VectorscopeZoomed, Mode=TwoWay}" IsEnabled="{Binding HasImage}"
+                                                          AutomationProperties.Name="{i18n:T '矢量示波器 2× 放大'}"
+                                                          ToolTip.Tip="{i18n:T '以中心为基准放大色度轨迹两倍，靶标保持原位。'}" />
+                                        </Grid>
+                                    </Grid>
+                                </Border>
+                                <ToggleButton Name="ClippingBtn" Classes="outline" HorizontalAlignment="Left" Padding="6,2" Height="22" MinHeight="22"
+                                              IsChecked="{Binding ShowClipping, Mode=TwoWay}"
+                                              IsEnabled="{Binding HasImage}"
+                                              ToolTip.Tip="{i18n:T '在预览上叠加红色（过曝）和蓝色（欠曝）指示（J）。两端的判据在下面调，按显示亮度计。'}">
+                                    <TextBlock Text="{i18n:T '过曝 / 欠曝指示'}" FontSize="11" VerticalAlignment="Center" />
+                                </ToggleButton>
+                                <!-- Lightroom's HDR Limit, where Lightroom puts it: under the histogram whose
+                                     right quarter it governs, only while HDR is on. Stops above SDR white;
+                                     the readout also says the mastering peak in nits. It is the MASTER's
+                                     ceiling (what an export keeps), not the preview's — the preview fits
+                                     itself to this display on its own (D-028). -->
+                                <StackPanel IsVisible="{Binding HdrEnabled}" ToolTip.Tip="{Binding HdrLimitHint}">
+                                    <ctl:SliderRow Label="{i18n:T 'HDR 上限'}" Minimum="0.5" Maximum="4" Decimals="1" Increment="0.1"
+                                                   DefaultValue="2.3" FormatString="+0.0" Value="{Binding HdrLimitStops}" />
+                                    <TextBlock Text="{Binding HdrLimitText}" FontSize="11" Foreground="{DynamicResource TextDimBrush}"
+                                               HorizontalAlignment="Right" Margin="0,-2,0,2" />
+                                </StackPanel>
 
-                        <!-- The two ends are only asked about while the overlay is on: off, they
-                             are two numbers governing nothing visible. -->
-                        <StackPanel IsVisible="{Binding ShowClipping}"
-                                    ToolTip.Tip="{i18n:T '什么算溢出取决于交付去向：送印可以留到 98%，纯屏幕看的图往往 95% 就已经是白纸。数值为显示亮度百分比，随程序保存，不写进工程。'}">
-                            <ctl:SliderRow Label="{i18n:T '欠曝 ≤'}" Minimum="0" Maximum="20" Decimals="0"
-                                           Increment="1" DefaultValue="2" Value="{Binding ClipShadowPercent}" />
-                            <ctl:SliderRow Label="{i18n:T '过曝 ≥'}" Minimum="80" Maximum="100" Decimals="0"
-                                           Increment="1" DefaultValue="98" Value="{Binding ClipHighlightPercent}" />
-                        </StackPanel>
+                                <!-- The two ends are only asked about while the overlay is on: off, they
+                                     are two numbers governing nothing visible. -->
+                                <StackPanel IsVisible="{Binding ShowClipping}"
+                                            ToolTip.Tip="{i18n:T '什么算溢出取决于交付去向：送印可以留到 98%，纯屏幕看的图往往 95% 就已经是白纸。数值为显示亮度百分比，随程序保存，不写进工程。'}">
+                                    <ctl:SliderRow Label="{i18n:T '欠曝 ≤'}" Minimum="0" Maximum="20" Decimals="0"
+                                                   Increment="1" DefaultValue="2" Value="{Binding ClipShadowPercent}" />
+                                    <ctl:SliderRow Label="{i18n:T '过曝 ≥'}" Minimum="80" Maximum="100" Decimals="0"
+                                                   Increment="1" DefaultValue="98" Value="{Binding ClipHighlightPercent}" />
+                                </StackPanel>
                             </StackPanel>
                         </Expander>
                         <ctl:SliderRow Label="{i18n:T '观片亮度'}" IsVisible="{Binding IsPositiveFilm}"
@@ -1328,8 +1332,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Grid.Row="1" Margin="16,8,16,9" BorderThickness="0,0,0,1"
-                        BorderBrush="{DynamicResource BorderSoftBrush}">
+                <Border Grid.Row="1" Classes="segmented" Margin="10,8,10,8">
                     <TabStrip Name="InspectorTabs" Classes="inspectorTabs" KeyDown="OnInspectorTabKeyDown"
                               KeyboardNavigation.TabNavigation="Once" SelectedIndex="{Binding #PanelTabs.SelectedIndex, Mode=TwoWay}">
                         <TabStrip.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></TabStrip.ItemsPanel>
@@ -1338,7 +1341,8 @@
                         <TabStripItem><TextBlock Text="{i18n:T '校正与构图'}" TextWrapping="Wrap" TextAlignment="Center" /></TabStripItem>
                     </TabStrip>
                 </Border>
-                <Border Name="InspectorSyncFooter" Grid.Row="3" Padding="16,10" BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0">
+                <Border Name="InspectorSyncFooter" Grid.Row="3" Padding="12,10" Background="{DynamicResource ChromeBrush}"
+                        BorderBrush="{DynamicResource BorderSoftBrush}" BorderThickness="0,1,0,0">
                     <StackPanel Spacing="6">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0" Text="{Binding BroadcastSourceText}" Classes="readout" TextTrimming="CharacterEllipsis" />

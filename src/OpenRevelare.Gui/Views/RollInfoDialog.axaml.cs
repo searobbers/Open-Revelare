@@ -2,14 +2,13 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
-using Avalonia.Styling;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using OpenRevelare.Core;
 using OpenRevelare.Gui.Controls;
 using OpenRevelare.Gui.Models;
@@ -30,15 +29,6 @@ public sealed class RollInfoDialog : Window
         new("120 (6x9)", "6×9", 8), new("120 (6x12)", "6×12", 6), new("120 (6x17)", "6×17", 4)];
     private static readonly (string Key, string Label)[] FilmTypes =
     [("color-negative", "彩色负片"), ("color-positive", "彩色正片（反转片）"), ("mono-negative", "黑白负片"), ("mono-positive", "黑白正片")];
-    private static readonly IBrush Surface = Brush("#222623");
-    private static readonly IBrush Card = Brush("#292C29");
-    private static readonly IBrush Line = Brush("#383C39");
-    private static readonly IBrush Text = Brush("#DEDEDD");
-    private static readonly IBrush Muted = Brush("#A0A3A0");
-    private static readonly IBrush Accent = Brush("#FFC267");
-    private static readonly IBrush Quiet = Brush("#302F27");
-    private static readonly IBrush Segments = Brush("#393C39");
-    private static readonly IBrush Input = Brush("#191A19");
     private static readonly Avalonia.Media.Geometry ChevronDown = Avalonia.Media.Geometry.Parse("M4 6L8 10L12 6");
 
     private readonly RollNotes _initial;
@@ -83,17 +73,9 @@ public sealed class RollInfoDialog : Window
         MinHeight = 520;
         SystemDecorations = SystemDecorations.None;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        RequestedThemeVariant = ThemeVariant.Dark;
         FontSize = 13;
-        Foreground = Text;
         Background = Brushes.Transparent;
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
-        foreach (string state in new[] { ":pointerover", ":pressed" })
-        {
-            AddSegmentStateStyle(state, false, Brush("#484C48"), Text);
-            AddSegmentStateStyle(state, true, Accent, Brushes.Black);
-        }
-
         _filmName = CanisterCatalog.BrandedName(initial.FilmStock, _canister);
         _date.Text = initial.DevDate;
         _note.Text = initial.RollNote;
@@ -103,7 +85,7 @@ public sealed class RollInfoDialog : Window
         _note.TextAlignment = TextAlignment.Right;
         _note.VerticalContentAlignment = VerticalAlignment.Center;
         _note.Background = Brushes.Transparent;
-        _note.BorderThickness = new Thickness(0);
+        _note.BorderThickness = new Thickness(1);
         _note.MinHeight = 34;
         _date.Watermark = "YYYY/MM/DD";
         _date.TextChanged += (_, _) => RefreshPreview();
@@ -113,11 +95,16 @@ public sealed class RollInfoDialog : Window
         SetPickerValue(_cameraPicker, "相机", _cameraName);
         SetPickerValue(_place, "拍摄地点", _location);
         _filmType.Flyout = Menu(FilmTypes.Select(type => (Loc.T(type.Label), (Action)(() => SetFilmType(type.Key)))));
-        _filmTypeLabel.Foreground = Accent;
+        _filmTypeLabel.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("TextBrush"));
         _filmTypeLabel.VerticalAlignment = VerticalAlignment.Center;
-        _filmType.Padding = new Thickness(12, 2, 4, 2);
-        _filmType.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5,
-            Children = { _filmTypeLabel, Chevron(Accent) } };
+        _filmType.Padding = new Thickness(12, 2, 3, 2);
+        var filmTypeValue = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), Height = 22 };
+        var filmTypeChevron = Chevron();
+        filmTypeChevron.Margin = new Thickness(5, 0, 0, 0);
+        Grid.SetColumn(filmTypeChevron, 1);
+        filmTypeValue.Children.Add(_filmTypeLabel);
+        filmTypeValue.Children.Add(filmTypeChevron);
+        _filmType.Content = filmTypeValue;
 
         _gauge = [Segment("135", () => SetFormat(SmallFormats[0].Key), 46),
             Segment("120", () => SetFormat(MediumFormats[0].Key), 46)];
@@ -126,11 +113,11 @@ public sealed class RollInfoDialog : Window
             Segment("自定义图片", () => SetAppearance(Appearance.Custom), 88)];
         _pickImage.Click += async (_, _) => await ChooseImage();
 
-        var form = new StackPanel { Spacing = 28, Margin = new Thickness(20, 19, 20, 14) };
+        var form = new StackPanel { Spacing = 18, Margin = new Thickness(16) };
         var specifications = new StackPanel { Spacing = 9 };
         specifications.Children.Add(Row("胶卷规格", SegmentGroup(_gauge)));
         specifications.Children.Add(Row("135 画幅", _formats, out _formatLabel));
-        _capacity.Foreground = Muted;
+        _capacity.Classes.Add("muted");
         _capacity.Margin = new Thickness(0, 3, 0, 4);
         specifications.Children.Add(_capacity);
         form.Children.Add(Section("选择胶片规格", Group(specifications, new Thickness(10, 10, 10, 9))));
@@ -161,20 +148,24 @@ public sealed class RollInfoDialog : Window
         _previewTitle.MaxWidth = 238;
         _previewTitle.TextTrimming = TextTrimming.CharacterEllipsis;
         _previewTitle.Margin = new Thickness(0, 6, 0, 0);
-        _previewFormat.Foreground = Muted;
-        _previewCount.Foreground = Brush("#858B87");
+        _previewFormat.Classes.Add("muted");
+        _previewCount.Classes.Add("muted");
         style.HorizontalAlignment = HorizontalAlignment.Center;
         style.Margin = new Thickness(0, 9, 0, 0);
         foreach (Control child in new Control[] { _preview, _previewTitle, _previewFormat, _previewCount, style, connection })
             preview.Children.Add(child);
 
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("36.5*,63.5*") };
-        body.Children.Add(new Border { Child = preview, BorderBrush = Line, BorderThickness = new Thickness(0, 0, 1, 0) });
-        var scroll = new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("34*,66*") };
+        var previewCard = Group(preview, new Thickness(8));
+        previewCard.Margin = new Thickness(16, 12, 0, 12);
+        body.Children.Add(previewCard);
+        var scroll = new ScrollViewer { Content = form, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Grid.SetColumn(scroll, 1);
         body.Children.Add(scroll);
 
-        var header = new Border { Padding = new Thickness(20, 19, 20, 0), Child = Label(Title, 13, FontWeight.Bold) };
+        var header = new Border { Padding = new Thickness(16, 12), Child = Label(Title, 20, FontWeight.SemiBold),
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0, 0, 0, 1) };
+        header.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("BorderSoftBrush"));
         header.PointerPressed += (_, e) => { if (e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) BeginMoveDrag(e); };
         var cancel = Action("取消");
         cancel.IsCancel = true;
@@ -187,13 +178,15 @@ public sealed class RollInfoDialog : Window
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         actions.Children.Add(cancel);
         actions.Children.Add(done);
-        var footer = new Border { Padding = new Thickness(20), BorderBrush = Line, BorderThickness = new Thickness(0, 1, 0, 0), Child = actions };
-        var layout = new Grid { RowDefinitions = new RowDefinitions("51,*,64") };
+        var footer = new Border { Padding = new Thickness(16, 12), Child = actions };
+        footer.Classes.Add("dialogFooter");
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         layout.Children.Add(header);
         Grid.SetRow(body, 1); layout.Children.Add(body);
         Grid.SetRow(footer, 2); layout.Children.Add(footer);
-        Content = new Border { Background = Surface, BorderBrush = Line, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(18), ClipToBounds = true, Child = layout };
+        var shell = Group(layout, default);
+        shell.ClipToBounds = true;
+        Content = shell;
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) Close(null); };
         Closed += (_, _) => { _artwork?.Dispose(); _libraryArtwork?.Dispose(); };
 
@@ -210,7 +203,6 @@ public sealed class RollInfoDialog : Window
         {
             Title = Loc.T("定位胶片接口"), Width = 380, SizeToContent = SizeToContent.Height,
             CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            RequestedThemeVariant = ThemeVariant.Dark, Background = Surface,
         };
         var hint = Label(Loc.T("拖动上下横线对齐片基边缘，拖动竖线调整接缝。"), 13);
         hint.TextWrapping = TextWrapping.Wrap;
@@ -228,7 +220,7 @@ public sealed class RollInfoDialog : Window
         actions.Children.Add(apply);
         var content = new StackPanel { Spacing = 10, Margin = new Thickness(18) };
         content.Children.Add(hint);
-        content.Children.Add(new Border { Background = Input, CornerRadius = new CornerRadius(8), Child = editor });
+        content.Children.Add(Group(editor, default));
         content.Children.Add(actions);
         dialog.Content = content;
         dialog.Opened += (_, _) => editor.Focus();
@@ -372,7 +364,7 @@ public sealed class RollInfoDialog : Window
         ToolTip.SetTip(button, display);
         button.Content = new TextBlock
         {
-            Text = display, MaxWidth = 230, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Accent,
+            Text = display, MaxWidth = 230, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis,
         };
     }
 
@@ -472,13 +464,13 @@ public sealed class RollInfoDialog : Window
         foreach (int step in new[] { 1, -1 })
         {
             var arrow = Action("");
-            arrow.Content = new Viewbox { Width = 12, Height = 12, Child = Chevron(Text, pointUp: step > 0) };
+            arrow.Content = new Viewbox { Width = 12, Height = 12, Child = Chevron(pointUp: step > 0) };
             arrow.Padding = new Thickness(0);
             arrow.MinHeight = 0;
             arrow.Width = 24;
             arrow.Height = 12;
             arrow.Background = Brushes.Transparent;
-            arrow.Foreground = Text;
+            arrow.BorderThickness = default;
             AutomationProperties.SetName(arrow, Loc.T(step > 0 ? "后一天" : "前一天"));
             arrow.Click += (_, _) =>
             {
@@ -493,9 +485,9 @@ public sealed class RollInfoDialog : Window
         return controls;
     }
 
-    private static Icon Chevron(IBrush foreground, bool pointUp = false) => new()
+    private static Icon Chevron(bool pointUp = false) => new()
     {
-        Data = ChevronDown, Foreground = foreground, VerticalAlignment = VerticalAlignment.Center,
+        Data = ChevronDown, VerticalAlignment = VerticalAlignment.Center,
         RenderTransform = pointUp ? new RotateTransform(180) : null,
     };
 
@@ -507,7 +499,7 @@ public sealed class RollInfoDialog : Window
         var button = Action("");
         button.Content = _swatch;
         button.Padding = new Thickness(3);
-        button.Background = Segments;
+        button.Bind(Button.BackgroundProperty, new DynamicResourceExtension("Panel2Brush"));
         button.CornerRadius = new CornerRadius(13);
         AutomationProperties.SetName(button, Loc.T("标签颜色"));
         var palette = new WrapPanel { MaxWidth = 200 };
@@ -545,7 +537,9 @@ public sealed class RollInfoDialog : Window
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var button in buttons) panel.Children.Add(button);
-        return new Border { Background = Segments, CornerRadius = new CornerRadius(6), Child = panel };
+        var group = new Border { Child = panel };
+        group.Classes.Add("segmented");
+        return group;
     }
 
     private static Button Segment(string name, Action run, double width, bool selected = false)
@@ -559,36 +553,19 @@ public sealed class RollInfoDialog : Window
         return button;
     }
 
-    private static void Select(Button button, bool selected)
-    {
-        button.Classes.Set("selected", selected);
-        button.Background = selected ? Accent : Brushes.Transparent;
-        button.Foreground = selected ? Brushes.Black : Text;
-    }
-
-    private void AddSegmentStateStyle(string state, bool selected, IBrush background, IBrush foreground)
-    {
-        Styles.Add(new Style(selector =>
-        {
-            var segment = selector.OfType<Button>().Class("canisterSegment");
-            if (selected) segment = segment.Class("selected");
-            return segment.Class(state).Template().OfType<ContentPresenter>().Name("PART_ContentPresenter");
-        })
-        {
-            Setters =
-            {
-                new Setter(ContentPresenter.BackgroundProperty, background),
-                new Setter(ContentPresenter.ForegroundProperty, foreground),
-            },
-        });
-    }
+    private static void Select(Button button, bool selected) => button.Classes.Set("selected", selected);
 
     private static StackPanel Rows(params Control[] rows)
     {
         var panel = new StackPanel();
         foreach (var row in rows)
         {
-            if (panel.Children.Count > 0) panel.Children.Add(new Border { Height = 1, Background = Line });
+            if (panel.Children.Count > 0)
+            {
+                var separator = new Border { Height = 1 };
+                separator.Bind(Border.BackgroundProperty, new DynamicResourceExtension("BorderSoftBrush"));
+                panel.Children.Add(separator);
+            }
             row.MinHeight = 41;
             panel.Children.Add(row);
         }
@@ -621,20 +598,26 @@ public sealed class RollInfoDialog : Window
         return panel;
     }
 
-    private static Border Group(Control child, Thickness padding) => new()
-    { Child = child, Background = Card, CornerRadius = new CornerRadius(12), Padding = padding };
-    private static TextBlock Label(string value, double size, FontWeight weight = FontWeight.Normal) => new()
-    { Text = value, FontSize = size, FontWeight = weight, Foreground = Text };
-    private static TextBox Field() => new()
-    { Background = Input, Foreground = Text, BorderBrush = Line, CornerRadius = new CornerRadius(6),
-        Padding = new Thickness(6, 2), MinHeight = 25, FontSize = 13 };
-    private static Button Action(string label, bool primary = false) => new()
+    private static Border Group(Control child, Thickness padding)
     {
-        Content = Loc.T(label), Background = primary ? Accent : Quiet, Foreground = primary ? Brushes.Black : Accent,
-        FontSize = 13, FontWeight = FontWeight.Medium, MinHeight = 24, Padding = new Thickness(12, 2),
-        BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(6),
-        HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
-    };
+        var border = new Border { Child = child, Padding = padding };
+        border.Classes.Add("surface");
+        return border;
+    }
+
+    private static TextBlock Label(string value, double size, FontWeight weight = FontWeight.Normal) => new()
+    { Text = value, FontSize = size, FontWeight = weight };
+
+    private static TextBox Field() => new()
+    { Padding = new Thickness(6, 2), MinHeight = 28, VerticalContentAlignment = VerticalAlignment.Center };
+
+    private static Button Action(string label, bool primary = false)
+    {
+        var button = new Button { Content = Loc.T(label), MinHeight = 28, Padding = new Thickness(11, 3) };
+        button.Classes.Add(primary ? "primary" : "outline");
+        return button;
+    }
+
     private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 
     private RollNotes Collect()
