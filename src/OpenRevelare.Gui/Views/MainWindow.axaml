@@ -267,7 +267,7 @@
                             AutomationProperties.Name="{i18n:T '打开工程…'}">
                         <ctl:Icon Data="{StaticResource IcoFolder}" />
                     </Button>
-                    <Button Classes="primary" Click="OnOpenClick">
+                    <Button Classes="primary primaryAction" Click="OnOpenClick">
                         <Grid ColumnDefinitions="Auto,*">
                             <ctl:Icon Grid.Column="0" Margin="0,0,7,0" VerticalAlignment="Center" Data="{StaticResource IcoPlus}" />
                             <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{i18n:T '新建卷…'}" VerticalAlignment="Center" />
@@ -1204,7 +1204,7 @@
                             </Button.Flyout>
                         </Button>
                         <Button Grid.Column="2" Name="ExportButton" Classes="primary" Click="OnExportClick"
-                                IsEnabled="{Binding HasImage}" CornerRadius="6,0,0,6" Padding="12,4"
+                                IsEnabled="{Binding HasImage}" CornerRadius="18,0,0,18" Padding="12,4"
                                 ToolTip.Tip="{i18n:T '导出当前帧（Ctrl+E）'}">
                             <Grid ColumnDefinitions="Auto,*">
                                 <ctl:Icon Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center" Data="{StaticResource IcoExport}" />
@@ -1212,7 +1212,7 @@
                             </Grid>
                         </Button>
                         <Button Grid.Column="3" Name="ExportMoreButton" Classes="primary" IsEnabled="{Binding HasImage}"
-                                CornerRadius="0,6,6,0" Padding="6,4" Margin="1,0,0,0"
+                                CornerRadius="0,18,18,0" Padding="8,4" Margin="1,0,0,0"
                                 ToolTip.Tip="{i18n:T '整卷导出 / 印样'}">
                             <ctl:Icon Data="{StaticResource IcoChevron}" Width="16" Height="16"
                                       RenderTransform="rotate(-90deg)" />

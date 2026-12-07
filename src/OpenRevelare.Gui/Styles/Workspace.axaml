@@ -17,7 +17,7 @@
             <Setter Property="Template">
                 <ControlTemplate>
                     <Border Name="TabFace" Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource RadiusLg}">
                             <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
                                               ContentTemplate="{TemplateBinding ContentTemplate}"
                                               Padding="{TemplateBinding Padding}"
@@ -63,9 +63,12 @@
     <!-- Surface hierarchy replaces repeated outlines; focus keeps an explicit edge. -->
     <Style Selector="Button, ToggleButton">
         <Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="Padding" Value="10,4" />
-        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="Padding" Value="12,4" />
+        <Setter Property="MinHeight" Value="32" />
         <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="Button.primaryAction">
+        <Setter Property="MinHeight" Value="36" />
     </Style>
     <Style Selector="ToggleButton.sampling">
         <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
@@ -80,7 +83,7 @@
         <Setter Property="Padding" Value="10,4" />
         <Setter Property="Width" Value="108" />
         <Setter Property="Height" Value="30" />
-        <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.workspaceTab TextBlock">
@@ -160,11 +163,11 @@
         <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderSoftBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CardRadius}" />
     </Style>
     <Style Selector="Border.segmented">
         <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
-        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource PillRadius}" />
         <Setter Property="Padding" Value="3" />
     </Style>
     <Style Selector="Border.countBadge">
@@ -181,7 +184,8 @@
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="TextBox.searchField">
-        <Setter Property="MinHeight" Value="34" />
+        <Setter Property="MinHeight" Value="36" />
+        <Setter Property="Padding" Value="10,4" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -191,13 +195,13 @@
     </Style>
     <Style Selector="ctl|Icon.searchIcon">
         <Setter Property="Foreground" Value="{DynamicResource TextMuteBrush}" />
-        <Setter Property="Margin" Value="9,0,0,0" />
+        <Setter Property="Margin" Value="12,0,0,0" />
         <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
     <Style Selector="CheckBox.facetOption">
         <Setter Property="MinHeight" Value="28" />
         <Setter Property="Padding" Value="6,3" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
@@ -220,9 +224,11 @@
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="10,12,10,0" />
     </Style>
-    <Style Selector="TextBox, ComboBox, NumericUpDown">
-        <Setter Property="MinHeight" Value="30" />
-        <Setter Property="CornerRadius" Value="{DynamicResource RadiusMd}" />
+    <Style Selector="TextBox, ComboBox">
+        <Setter Property="MinHeight" Value="32" />
+    </Style>
+    <Style Selector="TextBox.multiline">
+        <Setter Property="CornerRadius" Value="{DynamicResource RadiusLg}" />
     </Style>
     <Style Selector="Button TextBlock, ToggleButton TextBlock, CheckBox TextBlock">
         <Setter Property="TextWrapping" Value="Wrap" />

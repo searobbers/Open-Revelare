@@ -81,6 +81,7 @@ public sealed class RollInfoDialog : Window
         _note.Text = initial.RollNote;
         _note.Watermark = Loc.T("添加备注（可选）");
         _note.AcceptsReturn = true;
+        _note.Classes.Add("multiline");
         _note.TextWrapping = TextWrapping.Wrap;
         _note.TextAlignment = TextAlignment.Right;
         _note.VerticalContentAlignment = VerticalAlignment.Center;
@@ -163,7 +164,7 @@ public sealed class RollInfoDialog : Window
         Grid.SetColumn(scroll, 1);
         body.Children.Add(scroll);
 
-        var header = new Border { Padding = new Thickness(16, 12), Child = Label(Title, 20, FontWeight.SemiBold),
+        var header = new Border { Padding = new Thickness(20, 14), Child = Label(Title, 20, FontWeight.SemiBold),
             Background = Brushes.Transparent, BorderThickness = new Thickness(0, 0, 0, 1) };
         header.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("BorderSoftBrush"));
         header.PointerPressed += (_, e) => { if (e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) BeginMoveDrag(e); };
@@ -178,13 +179,13 @@ public sealed class RollInfoDialog : Window
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         actions.Children.Add(cancel);
         actions.Children.Add(done);
-        var footer = new Border { Padding = new Thickness(16, 12), Child = actions };
-        footer.Classes.Add("dialogFooter");
+        var footer = new Border { Padding = new Thickness(20, 12, 20, 16), Child = actions };
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         layout.Children.Add(header);
         Grid.SetRow(body, 1); layout.Children.Add(body);
         Grid.SetRow(footer, 2); layout.Children.Add(footer);
         var shell = Group(layout, default);
+        shell.Classes.Add("dialogShell");
         shell.ClipToBounds = true;
         Content = shell;
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) Close(null); };
@@ -615,6 +616,7 @@ public sealed class RollInfoDialog : Window
     {
         var button = new Button { Content = Loc.T(label), MinHeight = 28, Padding = new Thickness(11, 3) };
         button.Classes.Add(primary ? "primary" : "outline");
+        if (primary) button.MinHeight = 36;
         return button;
     }
 
